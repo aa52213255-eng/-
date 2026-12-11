@@ -29,7 +29,7 @@ MATERIALS = {
 }
 
 # moving parts kept as their own meshes; they reuse another material's textures
-ALIAS = {"bolt_metal": "metal", "bolt_steel": "steel", "port_steel": "steel"}
+ALIAS = {"bolt_metal": "metal", "bolt_steel": "steel", "port_steel": "steel", "ring_metal": "metal"}
 parts = {m: {"v": [], "f": [], "n": 0} for m in [*MATERIALS, *ALIAS]}
 
 
@@ -266,19 +266,20 @@ cyl("scope", (302, SCOPE_Y, 0), (0, 0, -1), 14.0, 20.0, 7.0, bevel=1.2)
 
 # two rings with bases sitting on the receiver
 for rx in (268, 346):
-    cyl("metal", s, X, rx - 5, rx + 5, 12.4, bevel=0.8)
-    box("metal", rx - 5, rx + 5, SCOPE_Y + 9, AXIS_Y - 8.2, -6.5, 6.5)
-    box("metal", rx - 5, rx + 5, SCOPE_Y - 1.6, SCOPE_Y + 1.6, -14.6, 14.6)   # clamp ears
+    cyl("ring_metal", s, X, rx - 5, rx + 5, 12.4, bevel=0.8)
+    box("ring_metal", rx - 5, rx + 5, SCOPE_Y + 9, AXIS_Y - 11.6, -6.5, 6.5)
+    box("ring_metal", rx - 5, rx + 5, SCOPE_Y - 1.6, SCOPE_Y + 1.6, -14.6, 14.6)   # clamp ears
     box("metal", rx - 7, rx + 7, AXIS_Y - 11.8, AXIS_Y - 8.0, -7.2, 7.2)     # base
     for sz in (-1, 1):
-        cyl("steel", (rx, SCOPE_Y, sz * 13.2), (0, -1, 0), 1.2, 2.6, 1.5, seg=10, bevel=0.3)
+        cyl("ring_metal", (rx, SCOPE_Y, sz * 13.2), (0, -1, 0), 1.2, 2.6, 1.5, seg=10, bevel=0.3)
 
 # ------------------------------------------------------- collect + export
 # real-world size of one texture tile, in metres, per material
 TILE = {"stock": 0.07, "rubber": 0.05, "metal": 0.05, "scope": 0.06, "steel": 0.03, "lens": 0.04}
 NODE_NAMES = {"stock": "Stock", "rubber": "RecoilPad", "metal": "Metal",
               "scope": "Scope", "steel": "Screws", "lens": "Lens",
-              "bolt_metal": "BoltHandle", "bolt_steel": "BoltBody", "port_steel": "BoltPort"}
+              "bolt_metal": "BoltHandle", "bolt_steel": "BoltBody", "port_steel": "BoltPort",
+              "ring_metal": "ScopeRings"}
 # points the game animates around (photo pixels): bolt axis, knob, ejection port, grip, fore-end, muzzle
 ANCHORS = {"axis": (0, AXIS_Y, 0), "knob": (252.3, AXIS_Y + 36.5, 24.8), "port": (300, AXIS_Y - 2, 11),
            "load": (300, AXIS_Y - 9, 9), "grip": (178, 108, 9), "fore": (410, 93, -3), "muzzle": (652, AXIS_Y, 0)}
