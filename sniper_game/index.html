@@ -340,6 +340,7 @@ const anchor = (pt, parent, dy = 0) => { const o = new THREE.Object3D(); o.posit
     }
     A.knob = anchor(meta.knob, boltPivot, axisY);
     for (const k of ['port', 'load', 'grip', 'fore', 'muzzle']) A[k] = anchor(meta[k], m);
+    A.mag = anchor([meta.port[0] - .0437, meta.port[1] - .1, 0], m); A.magHold = anchor([0, 0, 0], m);   // box magazine under the receiver
     A.muzzle.add(muzzleFlash);
     rifle.add(m);
     if (ps) {                                       // pistol: slide and magazine move on their own
@@ -379,7 +380,7 @@ const cartridge = new THREE.Group();
   const b = new THREE.Mesh(new THREE.ConeGeometry(.0055, .024, 10), copperMat); b.position.y = .038;
   cartridge.add(c, b); cartridge.rotation.z = Math.PI / 2; cartridge.position.set(0, 0, 0); cartridge.visible = false; armR.pinch.add(cartridge); }
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
-const ELBOW_R = V3(.55, -.75, .12), ELBOW_L = V3(-.3, -.78, .05), ELBOW_PR = V3(.3, -.6, .3), ELBOW_PL = V3(-.28, -.62, .25);
+const ELBOW_R = V3(.55, -.75, .12), ELBOW_L = V3(-.3, -.78, .05), ELBOW_PR = V3(.26, -.5, .34), ELBOW_PL = V3(-.3, -.66, .2);
 const PALM = {grip: V3(-1, .15, .1), knob: V3(-.55, .35, -.6), pinch: V3(-.45, -.75, -.3), support: V3(.25, 1, .1)};
 function eject() {
   const port = S.shown === 'pistol' ? PA.port : A.port; if (!port) return;
@@ -423,8 +424,10 @@ const sfx = {
   bolt(f) { if (!actx) return; const t = actx.currentTime; noise(t, .07, f, .5, 'bandpass'); noise(t + .015, .05, f * .45, .35); },
   slide(f) { if (!actx) return; const t = actx.currentTime; noise(t, .16, f, .22, 'bandpass'); noise(t + .14, .05, f * 1.6, .45, 'bandpass'); },
   tink(d) { if (!actx) return; const t = actx.currentTime + d; tone(t, 5200, .12, .05); tone(t + .09, 6100, .1, .035); tone(t + .2, 5600, .07, .02); },
-  whoosh(f) { if (!actx) return; const t = actx.currentTime; noise(t, .2, f, .22, 'bandpass'); noise(t + .03, .14, f * 2.2, .1, 'bandpass'); },
-  chop() { if (!actx) return; const t = actx.currentTime; noise(t, .13, 520, .6); tone(t, 130, .12, .35); noise(t, .05, 2600, .2, 'bandpass'); },
+  whoosh(f) { if (!actx) return; const t = actx.currentTime + .07; noise(t, .16, f * 2.4, .34, 'bandpass'); noise(t + .02, .2, f, .3, 'bandpass'); noise(t, .09, 5200, .12, 'highpass'); },
+  chop(stab) { if (!actx) return; const t = actx.currentTime;
+    noise(t, .16, 420, .95); tone(t, 85, .16, .6); tone(t, 150, .08, .35); noise(t, .06, 3200, .4, 'bandpass'); noise(t + .02, .12, 1300, .3, 'bandpass');
+    if (stab) { tone(t + .01, 60, .2, .5); noise(t + .09, .1, 900, .2); } },
   thud(d) { if (!actx) return; noise(actx.currentTime + d / 343, .3, 500, .25 / (1 + d / 150)); }
 };
 
@@ -436,13 +439,23 @@ const anim = {kind: null, t: 0, n: 0, loaded: 0, done: new Set(), pose: 0, rpose
 const bolt = {lift: 0, slide: 0}, hand = {K: 0, P: 0, L: 0, push: 0};
 const knifeTilt = new THREE.Group(); let knifeReady = false;
 const MV = {x: 0, z: 0, y: 0, vy: 0, keys: {}};   // walking offset and jump height
-const kn = {swing: 0, stab: 0, dir: 1, wind: 0};   // knife attack progress
+const kn = {swing: 0, stab: 0, dir: 1, wind: 0, stop: 0, fov: 0, ky: 0, kp: 0, kr: 0, shake: 0, trail: 0, lx: 0, lz: 0, fx: 0, fz: 0, hit: false};   // knife attack progress, camera kicks, lunge
+// slash trail: two thin arcs in front of the camera that flash along the path of the blade
+const trail = new THREE.Group(); trail.position.set(0, -.3, -.62); trail.visible = false; camera.add(trail);
+{ const mk = (r0, r1, op) => { const m = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 40, 1, Math.PI * .22, Math.PI * .56),
+    new THREE.MeshBasicMaterial({color: 0xfff4dc, transparent: true, opacity: op, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthTest: false, depthWrite: false, fog: false}));
+    m.userData.op = op; m.renderOrder = 5; trail.add(m); };
+  mk(.415, .43, .95); mk(.36, .47, .22); }
+const strawMat = new THREE.MeshStandardMaterial({color: 0xb99a62, roughness: 1}), strawGeo = new THREE.BoxGeometry(.012, .05, .006);
+const cutMat = new THREE.MeshBasicMaterial({color: 0x2b1d10, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide}), cuts = [];
+const ms = {hand: 0, out: 0, away: 0, pose: 0, bump: 0};   // rifle box-magazine change: left hand on the mag, mag out, hand away
 const pst = {slide: 0, mag: 0, lock: false, left: 0, well: 0, tilt: 0, swap: 0, bump: 0, rack: 0, spin: 0};   // pistol slide / magazine / left hand, weapon swap dip
 S.anim = anim;   // exposed with S (window.game) for automated checks
+S.camPos = () => camera.position.toArray();
 const ss = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 const once = (key, cond, fn) => { if (cond && !anim.done.has(key)) { anim.done.add(key); fn(); } };
 function startAnim(kind) { anim.kind = kind; anim.t = 0; anim.loaded = 0; anim.done.clear(); }
-function endAnim() { kn.swing = kn.stab = kn.wind = 0; pst.slide = pst.lock ? 1 : 0; pst.rack = pst.spin = pst.mag = pst.left = pst.well = pst.tilt = pst.swap = pst.bump = 0; anim.kind = null; anim.pose = anim.rpose = 0; bolt.lift = bolt.slide = 0; hand.K = hand.P = hand.L = hand.push = 0; S.cycle = 0; S.reload = 0; S.scopeOut = false; cartridge.visible = false;
+function endAnim() { ms.hand = ms.out = ms.away = ms.pose = ms.bump = 0; kn.swing = kn.stab = kn.wind = kn.stop = 0; pst.slide = pst.lock ? 1 : 0; pst.rack = pst.spin = pst.mag = pst.left = pst.well = pst.tilt = pst.swap = pst.bump = 0; anim.kind = null; anim.pose = anim.rpose = 0; bolt.lift = bolt.slide = 0; hand.K = hand.P = hand.L = hand.push = 0; S.cycle = 0; S.reload = 0; S.scopeOut = false; cartridge.visible = false;
   if (anim.want) { anim.want = false; reload(); } }
 window.game = S;
 let best = 0; try { best = +localStorage.getItem('sniperBest') || 0; } catch (e) {}
@@ -475,7 +488,7 @@ const OPTS = {
     compensator: ['보정기', '보정기: 반동 50% 감소. 총소리는 더 큼'], flash_hider: ['소염기', '소염기: 총구 화염 없음, 반동 15% 감소']}],
   scope: ['조준경', {std: ['가변 스코프', '가변 스코프: 6~32배'], long: ['고배율 스코프', '고배율 스코프: 11~50배. 먼 표적이 크게 보이지만 흔들림도 크게 보임'],
     reddot: ['레드닷', '레드닷: 2.8배 고정. 볼트를 당기는 동안에도 조준이 풀리지 않음']}],
-  mag: ['탄창', {std: ['기본 5발', ''], extended: ['확장 10발', '확장 탄창: 10발'], quick: ['퀵 탄창', '퀵 탄창: 5발, 한 발 넣는 시간 40% 단축']}],
+  mag: ['탄창', {std: ['기본 5발', ''], extended: ['확장 10발', '확장 탄창: 10발. 재장전은 탄창째 교체'], quick: ['퀵 탄창', '퀵 탄창: 5발. 탄창째 교체하고 20% 더 빠름']}],
   stock: ['개머리판', {none: ['없음', ''], cheekpad: ['칙패드', '칙패드: 조준 흔들림 30% 감소']}],
   support: ['받침', {none: ['없음', ''], bipod: ['양각대', '양각대: 조준 흔들림 50% 감소. 스코프 켜는 속도는 절반']}],
 };
@@ -558,19 +571,37 @@ if (TOUCH) { $('touch').style.display = 'flex';
 // knife: a slash (alternating sides) or a stab; the hit is checked partway through the swing
 function attack(kind) {
   if (S.state !== 'play' || anim.kind) return;
-  S.shots++; if (kind === 'slash') kn.dir = -kn.dir; startAnim(kind); sfx.whoosh(kind === 'stab' ? 1400 : 900);
+  S.shots++; if (kind === 'slash') kn.dir = -kn.dir; kn.hit = false; startAnim(kind);
+  // lunge: a short step in, or a dash to the dummy when it is in front within reach of a lunge
+  camera.updateMatrixWorld(); camera.getWorldDirection(fwd);
+  ray.set(camera.getWorldPosition(new THREE.Vector3()), fwd); ray.far = 4.2;
+  const h = ray.intersectObjects(dummy.parts, false)[0], hl = Math.hypot(fwd.x, fwd.z) || 1;
+  const dist = h ? Math.max(0, Math.min(2.4, h.distance - 1.15)) : .22;
+  kn.fx = MV.x; kn.fz = MV.z; kn.lx = fwd.x / hl * dist; kn.lz = fwd.z / hl * dist;
+  sfx.whoosh(kind === 'stab' ? 1500 : 1000);
 }
 function meleeHit(kind) {
   camera.updateMatrixWorld(); camera.getWorldDirection(fwd);
   ray.set(camera.getWorldPosition(new THREE.Vector3()), fwd); ray.far = 2.5;
   const h = ray.intersectObjects(dummy.parts, false)[0];
   if (!h) return;
-  const head = !!h.object.userData.head, pts = (kind === 'stab' ? 5 : 3) * (head ? 2 : 1);
-  S.hits++; S.score += pts; if (head) S.center++;
+  const head = !!h.object.userData.head, pts = (kind === 'stab' ? 5 : 3) * (head ? 2 : 1), d = kn.dir;
+  S.hits++; S.score += pts; if (head) S.center++; kn.hit = true;
   hitMarker(head);
-  if (kind === 'stab') dummy.vx -= 3.2; else dummy.vz += 3 * kn.dir;
-  sfx.chop(); popText(`${head ? '급소! ' : ''}${kind === 'stab' ? '찌르기' : '베기'}  +${pts}`);
-  const p = h.point.clone(); puff(p, false, .12);
+  // impact: freeze for a beat, jolt the camera, knock the dummy hard, throw straw, leave a cut
+  kn.stop = kind === 'stab' ? .09 : .065; kn.shake = 1; kn.kr += .05 * d; kn.kp += kind === 'stab' ? .03 : -.02; kn.fov = kind === 'stab' ? -7 : -3;
+  if (kind === 'stab') dummy.vx -= 7; else { dummy.vz += 6.5 * d; dummy.vx -= 2; }
+  const n = h.face.normal.clone().transformDirection(h.object.matrixWorld), p = h.point.clone();
+  for (let i = 0; i < 12; i++) {
+    const b = new THREE.Mesh(strawGeo, strawMat); b.position.copy(p); b.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    const v = n.clone().multiplyScalar(1.2 + Math.random() * 1.6).add(new THREE.Vector3((Math.random() - .5) * 2.2 - (kind === 'stab' ? 0 : d * 1.2), 1 + Math.random() * 2, (Math.random() - .5) * 2.2));
+    b.userData = {v, w: new THREE.Vector3(Math.random() * 20 - 10, Math.random() * 20 - 10, Math.random() * 20 - 10), t: Math.random() * .5}; scene.add(b); casings.push(b);
+  }
+  const cut = new THREE.Mesh(new THREE.PlaneGeometry(kind === 'stab' ? .035 : .2, kind === 'stab' ? .035 : .014), cutMat);
+  cut.position.copy(h.object.worldToLocal(p.clone().addScaledVector(n, .004))); h.object.add(cut); cut.lookAt(p.clone().addScaledVector(n, 1)); cut.rotateZ(kind === 'stab' ? .78 : -.35 * d + (Math.random() - .5) * .3);
+  cuts.push(cut); if (cuts.length > 14) { const old = cuts.shift(); old.parent && old.parent.remove(old); }
+  puff(p, false, .16); puff(p.clone().addScaledVector(n, .1), false, .1);
+  sfx.chop(kind === 'stab'); popText(`${head ? '급소! ' : ''}${kind === 'stab' ? '찌르기' : '베기'}  +${pts}`);
 }
 function toggleScope() { if (S.weapon === 'knife') return attack('stab'); if (S.state === 'play' && !S.reload) { S.scoped = !S.scoped; sfx.click(0, 1400); } }
 function reload() {
@@ -578,11 +609,13 @@ function reload() {
   if (S.state !== 'play' || S.ammo === mag) return;
   if (anim.kind) { if (anim.kind === 'cycle' || anim.kind === 'pshot') anim.want = true; return; }   // remember R pressed mid-shot, reload when the action finishes
   if (S.weapon === 'pistol') { S.reload = 1; startAnim('preload'); return; }
+  if (LO.mag !== 'std') { S.scoped = false; S.reload = 1; startAnim('magswap'); anim.empty = S.ammo === 0; return; }   // box magazines are swapped whole
   S.scoped = false; S.reload = 1; anim.n = mag - S.ammo; startAnim('reload');
 }
 // one frame of the bolt-cycle or reload animation: drives bolt, right hand, rifle pose, sounds
 function stepAnim(dt) {
   if (!anim.kind) return;
+  if (kn.stop > 0) { kn.stop -= dt; return; }       // hit-stop: the whole swing freezes for a beat on impact
   const t = anim.t += dt;
   if (anim.kind === 'swap') {                         // lower the gun, change it out of view, raise the other
     pst.swap = Math.sin(Math.min(1, t / .5) * Math.PI); S.scopeOut = true;
@@ -591,10 +624,32 @@ function stepAnim(dt) {
     return;
   }
   if (anim.kind === 'slash' || anim.kind === 'stab') {
-    const T = anim.kind === 'slash' ? .46 : .52, u = t / T, v = ss(.25, .42, u) * (1 - ss(.55, 1, u)); kn.wind = ss(0, .25, u) * (1 - ss(.25, .42, u));
-    kn.swing = anim.kind === 'slash' ? v : 0; kn.stab = anim.kind === 'stab' ? v : 0;
-    once('hit', u > .37, () => meleeHit(anim.kind)); S.punch = Math.max(S.punch, v * .25); S.pitch += (v > .5 ? -.0012 : 0) * (anim.kind === 'stab' ? 0 : 1);
+    // quick-melee: short wind-up, a fast strike with a lunge, a held follow-through, then recover
+    const stab = anim.kind === 'stab', T = stab ? .62 : .56, u = t / T, d = kn.dir;
+    const v = ss(.16, .3, u) * (1 - ss(.62, 1, u)); kn.wind = ss(0, .14, u) * (1 - ss(.16, .27, u));
+    kn.swing = stab ? 0 : v; kn.stab = stab ? v : 0;
+    const lg = ss(.1, .3, u); MV.x = kn.fx + kn.lx * lg; MV.z = kn.fz + kn.lz * lg;
+    once('go', u > .16, () => { kn.fov = stab ? 5 : 8; kn.kr += stab ? 0 : -.11 * d; kn.ky += stab ? 0 : .05 * d; kn.kp += stab ? .015 : -.025;
+      if (!stab) { kn.trail = 1; trail.rotation.set(-.75, 0, .3 * d); } });
+    once('hit', u > .27, () => meleeHit(anim.kind));
+    if (stab && kn.hit) kn.kr += Math.sin(t * 60) * .0015;      // blade twist while it is buried
     if (u >= 1) endAnim();
+    return;
+  }
+  if (anim.kind === 'magswap') {                      // rifle with a box magazine: pull the old one, seat a fresh one, work the bolt if it ran dry
+    const k = LO.mag === 'quick' ? .8 : 1, q = t / k, E = 1.65 + (anim.empty ? .95 : 0);
+    S.scopeOut = true; S.reload = Math.max(.01, E * k - t);
+    ms.pose = ss(0, .22, q) - ss(1.4, 1.65, q); ms.hand = ss(.02, .25, q) - ss(1.32, 1.6, q);
+    ms.out = ss(.3, .46, q) - ss(1.0, 1.2, q); ms.away = ss(.5, .7, q) - ss(.78, 1.0, q);
+    ms.bump = ss(1.2, 1.24, q) - ss(1.24, 1.4, q) + .5 * (ss(.28, .32, q) - ss(.32, .44, q));
+    once('rel', q > .29, () => { sfx.click(0, 1700); sfx.slide(1100); });
+    once('seat', q > 1.19, () => { S.ammo = WPN.rifle.mag; sfx.bolt(1500); sfx.click(.05, 800); });
+    if (anim.empty) {                                 // empty: chamber a round with the bolt
+      const c = q - 1.6; hand.K = ss(0, .2, c) - ss(.72, .93, c); bolt.lift = ss(.2, .32, c) - ss(.6, .72, c); bolt.slide = ss(.32, .46, c) - ss(.48, .62, c);
+      anim.pose = ss(-.05, .18, c) - ss(.7, .95, c);
+      once('up', c > .21, () => sfx.bolt(2600)); once('back', c > .33, () => sfx.slide(1500)); once('fwd', c > .49, () => sfx.slide(1900)); once('lock', c > .62, () => sfx.bolt(3300));
+    }
+    if (q >= E) endAnim();
     return;
   }
   if (anim.kind === 'pshot') {                        // pistol: slide snaps back, throws the case, returns (or locks open when empty)
@@ -771,7 +826,7 @@ function hud() {
   $('wpn').textContent = ['rifle', 'pistol', 'knife'].map((k, i) => (k === S.weapon ? '▶ ' : '') + (i + 1) + ' ' + WPN[k].name).join('   ');
   $('mag').textContent = isK ? '탄약 없음' : `탄창 ${S.ammo} / ${MAG}`;
   ammoEls.forEach((el, i) => el.classList.toggle('off', i >= S.ammo));
-  $('status').textContent = anim.kind === 'swap' ? '무기 교체 중…' : S.reload ? (isP ? '탄창 교체 중…' : `한 발씩 장전 중… ${S.ammo} / ${MAG}`) : S.cycle > 0 && !isP ? '볼트 조작 중…'
+  $('status').textContent = anim.kind === 'swap' ? '무기 교체 중…' : S.reload ? (isP || anim.kind === 'magswap' ? '탄창 교체 중…' : `한 발씩 장전 중… ${S.ammo} / ${MAG}`) : S.cycle > 0 && !isP ? '볼트 조작 중…'
     : isK ? '좌클릭: 베기 · 우클릭: 찌르기' : S.ammo === 0 ? 'R 키로 재장전' : S.aim ? (S.tired ? '숨이 가쁨…' : 'Shift: 숨 참기') : isP ? '우클릭: 조준' : '우클릭: 스코프';
   $('breath').style.display = S.aim ? 'block' : 'none'; $('breath').firstChild.style.width = (S.breath / 4 * 100) + '%';
   $('cross').style.display = S.aim || anim.kind || S.state !== 'play' ? 'none' : 'block';
@@ -807,8 +862,11 @@ renderer.setAnimationLoop(() => {
     if (MV.y > 0 || MV.vy > 0) { MV.vy -= 12 * dt; MV.y += MV.vy * dt; if (MV.y <= 0) { MV.y = 0; MV.vy = 0; } }
   }
   camera.position.set(MV.x, 1.55 + MV.y, MV.z);
-  camera.rotation.set(S.pitch + swayY + S.recoil, S.yaw + swayX, Math.sin(S.t * 55) * S.punch * .006);
-  const tf = fovNow(); camera.fov += (tf - camera.fov) * Math.min(1, dt * (S.shown === 'pistol' ? 16 : ST.aimSpeed));
+  { const k = Math.exp(-dt * 9); kn.ky *= k; kn.kp *= k; kn.kr *= k; kn.fov *= Math.exp(-dt * 8); kn.shake *= Math.exp(-dt * 11); kn.trail *= Math.exp(-dt * 8); }
+  const shk = kn.shake * .014, shP = Math.sin(S.t * 83) * shk, shY = Math.sin(S.t * 67 + 1) * shk;
+  trail.visible = kn.trail > .03; if (trail.visible) { trail.scale.setScalar(1.15 - kn.trail * .15); for (const m of trail.children) m.material.opacity = m.userData.op * kn.trail; }
+  camera.rotation.set(S.pitch + swayY + S.recoil + kn.kp + shP, S.yaw + swayX + kn.ky + shY, Math.sin(S.t * 55) * S.punch * .006 + kn.kr);
+  const tf = fovNow() + kn.fov; camera.fov += (tf - camera.fov) * Math.min(1, dt * (S.shown === 'pistol' ? 16 : S.shown === 'knife' ? 24 : ST.aimSpeed));
   if (Math.abs(camera.fov - tf) < .01) camera.fov = tf;
   camera.updateProjectionMatrix();
   // viewmodel: recoil kick, then the rifle comes up and rolls so the bolt work / loading is in view
@@ -816,6 +874,13 @@ renderer.setAnimationLoop(() => {
   rifle.visible = S.shown === 'rifle' && (!S.aim || camera.fov > 30);
   rifle.position.set(RIFLE_BASE.x - pc * .11 - pr * .13, RIFLE_BASE.y + pc * .19 + pr * .2 + Math.sin(S.t * 1.6) * .003 - pst.swap * .45, RIFLE_BASE.z - pc * .2 - pr * .2 + kick * 1.6);
   rifle.rotation.set(kick * 1.5 + pc * .17 + pr * .2 - pst.swap * .5, pc * .26 + pr * .3, pc * .6 + pr * .7);
+  if (ms.pose || ms.bump) {                          // magazine change: muzzle up, rifle rolled so the magazine well faces in
+    rifle.position.x -= ms.pose * .2; rifle.position.y += ms.pose * .3 + ms.bump * .012; rifle.position.z -= ms.pose * .14;
+    rifle.rotation.x += ms.pose * .38 + ms.bump * .03; rifle.rotation.y += ms.pose * .12; rifle.rotation.z -= ms.pose * 1.05;
+  }
+  for (const id of ['mag_extended', 'mag_quick']) if (attach[id]) {
+    const on = LO.mag === id.slice(4); attach[id].position.set(0, -ms.out * .17, 0); attach[id].visible = on && ms.away < .3;
+  }
   if (boltPivot) { boltPivot.rotation.x = -bolt.lift * 1.05; boltPivot.position.x = -bolt.slide * .1; if (portStrip) portStrip.visible = bolt.slide < .05 && bolt.lift < .3; }
   muzzleFlash.material.opacity *= Math.exp(-dt * 45);
   // pistol: hip position at the right, or raised so the sights sit on the centre line when aiming
@@ -839,21 +904,27 @@ renderer.setAnimationLoop(() => {
     tgt.lerp(P(A.load).add(V3(.07 - hand.push * .025, .035 - hand.push * .02, .03)), hand.L);
     const palm = V3(0, 0, 0).addScaledVector(PALM.grip, wG).addScaledVector(PALM.knob, wK).addScaledVector(PALM.pinch, wP).normalize();
     armR.pose({grip: wG, knob: wK, pinch: wP}); armR.place(tgt, ELBOW_R, palm);
-    armL.pose({support: 1}); armL.place(P(A.fore).add(V3(-.012, -.045, .01)), ELBOW_L, PALM.support, .045);
+    A.magHold.position.set(A.mag.position.x, A.mag.position.y - .03 - ms.out * .17, 0);
+    const mgp = P(A.magHold).add(V3(-.012, -.01, .01));
+    const tlr = P(A.fore).add(V3(-.012, -.045, .01)).lerp(mgp, ms.hand).lerp(V3(-.42, -.72, -.15), ms.away);
+    armL.pose({support: 1 - ms.hand, grip: ms.hand}); armL.place(tlr, ELBOW_L, PALM.support.clone().lerp(V3(1, .25, .1), ms.hand).normalize(), .045);
   } else if (armsOn && S.shown === 'knife') {        // knife in the right fist; the arm itself does the slash / stab
     const sw = kn.swing, st = kn.stab, d = kn.dir, dip = pst.swap * .4;
-    const wd = kn.wind, tgt = V3(.2 + wd * (.1 * d + .03) - sw * .36 * d - st * .12, -.2 + wd * .1 - sw * .1 + st * .1 - dip + Math.sin(S.t * 1.7) * .003, -.42 + wd * .1 - sw * .2 - st * .34);
-    const elbow = V3(.34 + wd * .08 - sw * .12 * d, -.44 - dip - sw * .04, .06 + wd * .06 - st * .1);
-    const palm = V3(-1, 0, .1).lerp(V3(-.25 * d, -1, 0), sw).normalize();
+    const wd = kn.wind;
+    const tgt = V3(.2 + wd * (.2 * d + .04) - sw * .56 * d - st * .2, -.2 + wd * (.13 - st * 0) - sw * .15 + st * .13 - dip + Math.sin(S.t * 1.7) * .003, -.42 + wd * .16 - sw * .26 - st * .5);
+    const elbow = V3(.34 + wd * .12 * d - sw * .2 * d - st * .1, -.44 - dip - sw * .05 + st * .08, .06 + wd * .1 - st * .22);
+    const palm = V3(-1, 0, .1).lerp(V3(-.3 * d, -1, 0), Math.min(1, sw * 1.3 + wd * .4)).normalize();
     armR.pose({pistolL: 1}); armR.place(tgt, elbow, palm, .05);
-    knifeTilt.rotation.z = .5 + st * .95 + sw * .25 - kn.wind * .4 * (kn.dir) + (st ? 0 : sw * .5 * kn.dir);
+    knifeTilt.rotation.z = .5 + st * 1.0 + sw * .7 - wd * .5;
     armL.root.visible = false;
   } else if (armsOn) {                               // two-handed pistol hold; the left hand does the magazine change
-    armR.pose({pistolR: 1}); armR.place(P(PA.grip).add(V3(.016, -.012, 0)), ELBOW_PR, V3(-1, .05, .1), .034);
+    // firing hand: web high under the beavertail, knuckles at the front strap; the finger goes onto the trigger when aiming or firing
+    const trg = Math.min(1, S.aimBlend + (anim.kind === 'pshot' ? 1 : 0)), off = pistol.position.x * .6;
+    armR.pose({pistolR: 1 - trg, pistolRT: trg}); armR.place(P(PA.grip).add(V3(0, .001, .002)), V3(ELBOW_PR.x + off, ELBOW_PR.y, ELBOW_PR.z), V3(-1, .04, .06), .049);
     const ax = pistolMeta.magAxis, well = P(PA.magwell).add(V3(-.013 - pst.mag * .09, -.027 - pst.mag * .18, .02));
-    const tl = P(PA.support).add(V3(-.019, -.006, -.004)).lerp(V3(-.34, -.62, -.2), pst.left).lerp(well, pst.well)
+    const tl = P(PA.support).add(V3(.004, .012, .004)).lerp(V3(-.34, -.62, -.2), pst.left).lerp(well, pst.well)
       .lerp(P(PA.port).add(V3(-.02, .03, .05 + Math.max(0, pst.slide - 1) * .15)), pst.rack);
-    armL.pose({pistolL: Math.max(0, 1 - pst.well * .5 - pst.left * .5 - pst.rack), relax: (pst.well + pst.left) * .5, grip: pst.rack}); armL.place(tl, ELBOW_PL, V3(1, .05, .1).lerp(V3(.55, .85, .1), pst.well).lerp(V3(.7, -.7, 0), pst.rack).normalize(), .034);
+    armL.pose({pistolL: Math.max(0, 1 - pst.well * .5 - pst.left * .5 - pst.rack), relax: (pst.well + pst.left) * .5, grip: pst.rack}); armL.place(tl, V3(ELBOW_PL.x + off, ELBOW_PL.y, ELBOW_PL.z), V3(1, .1, .12).lerp(V3(.55, .85, .1), pst.well).lerp(V3(.7, -.7, 0), pst.rack).normalize(), .058 - pst.well * .02);
   }
   for (let i = casings.length - 1; i >= 0; i--) { const c = casings[i], u = c.userData; u.t += dt; u.v.y -= G * dt; c.position.addScaledVector(u.v, dt);
     c.rotation.x += u.w.x * dt; c.rotation.y += u.w.y * dt; c.rotation.z += u.w.z * dt; if (u.t > 1.6 || c.position.y < 0) { scene.remove(c); casings.splice(i, 1); } }

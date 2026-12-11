@@ -66,8 +66,9 @@ export const POSES = {
   knob:    {f: [[1.15, 1.25, .6], [1.3, 1.4, .75], [1.35, 1.45, .75], [1.4, 1.45, .75]], spread: .01, thumb: [.3, .85, .35, .3]},
   pinch:   {f: [[.75, .85, .45], [1.3, 1.45, .8], [1.45, 1.55, .85], [1.55, 1.5, .85]], spread: .005, thumb: [.45, .95, .3, .35]},
   support: {f: [[.5, .55, .3], [.55, .6, .35], [.6, .65, .35], [.65, .7, .4]], spread: .025, thumb: [.85, .25, .15, .1]},
-  pistolR: {f: [[.75, .8, .45], [1.4, 1.5, .8], [1.45, 1.55, .8], [1.5, 1.55, .8]], spread: .003, thumb: [1.35, .1, .1, .1]},   // trigger finger straight, thumb forward
-  pistolL: {f: [[1.3, 1.4, .7], [1.35, 1.45, .7], [1.4, 1.5, .75], [1.45, 1.5, .75]], spread: .005, thumb: [1.5, .05, .1, .1]},
+  pistolR: {f: [[.14, .16, .1], [1.3, 1.45, .75], [1.36, 1.5, .78], [1.42, 1.5, .78]], spread: .003, thumb: [2.6, -.3, .06, .05], splay: 0},    // three fingers wrapped, index straight along the frame, thumb forward
+  pistolRT: {f: [[.1, .28, .22], [1.3, 1.45, .75], [1.36, 1.5, .78], [1.42, 1.5, .78]], spread: .003, thumb: [2.6, -.3, .06, .05], splay: 0},   // same, finger on the trigger
+  pistolL: {f: [[1.18, 1.3, .65], [1.22, 1.34, .68], [1.27, 1.38, .7], [1.32, 1.4, .7]], spread: .003, thumb: [2.7, -.3, .06, .05], splay: 0},   // support hand wrapped over the firing hand, thumb forward
   relax:   {f: [[.35, .5, .3], [.4, .55, .3], [.45, .6, .35], [.5, .6, .35]], spread: .05, thumb: [.6, .3, .2, .15]},
 };
 
@@ -132,12 +133,12 @@ export function makeArm(side, parent) {
     // weights: {grip: w, knob: w, ...}; blended pose applied to every joint
     pose(weights) {
       let tot = 0; for (const k in weights) tot += weights[k];
-      const f = [0, 1, 2, 3].map(() => [0, 0, 0]), th = [0, 0, 0, 0]; let spread = 0;
+      const f = [0, 1, 2, 3].map(() => [0, 0, 0]), th = [0, 0, 0, 0, 0]; let spread = 0;
       for (const k in weights) { const w = weights[k] / (tot || 1), P = POSES[k];
-        P.f.forEach((c, i) => c.forEach((v, j) => f[i][j] += v * w)); P.thumb.forEach((v, j) => th[j] += v * w); spread += P.spread * w; }
+        P.f.forEach((c, i) => c.forEach((v, j) => f[i][j] += v * w)); P.thumb.forEach((v, j) => th[j] += v * w); th[4] += (P.splay ?? P.thumb[0] * .4) * w; spread += P.spread * w; }
       joints.forEach((chain, i) => { chain.forEach((j, k) => { j.rotation.x = f[i][k]; });
         chain[0].rotation.z = -side * Math.sign(FINGERS[i].x) * spread * (i === 1 ? .3 : 1) - side * (i - 1.5) * .008; });
-      tBase.rotation.set(.25 + th[1] * .6, side * th[0] * .4, -side * (1.05 - th[0] * .55));
+      tBase.rotation.set(.25 + th[1] * .6, side * th[4], -side * (1.05 - th[0] * .55));   // th[4]: sideways splay (a pose may set it with `splay`)
       tj[0].rotation.x = th[1] * .25; tj[1].rotation.x = th[2]; tj[2].rotation.x = th[3];
       Object.assign(cur, {f, thumb: th, spread});
     },
