@@ -74,7 +74,7 @@ export const SPEC = {
     // support hand under the fore-end: back of the hand down, fingers up the right side, thumb up the left (relative to meta.fore)
     fore: {at: [0, .003, .006], fingers: [.3, 0, .95], back: [0, -1, 0], reach: {thumb: {tip: [.035, .045, -.021], aim: [.5, .85, 0]}}},
     // bolt knob held by thumb and two fingers (space: origin at the ball of the knob)
-    knob: {at: [-.03, -.04, .04], fingers: [.45, .6, -.66], back: [.3, -.7, .6], seat: false,
+    knob: {at: [-.03, -.05, .04], fingers: [.45, .6, -.66], back: [.3, -.7, .6], seat: false,
       limit: {ring: [1.3, 1.5, .9], pinky: [1.4, 1.6, 1]},
       reach: {index: {tip: [.0125, .003, .002]}, middle: {tip: [.009, -.01, .009]}, thumb: {tip: [-.0135, 0, .004]}}},
     // a cartridge held from the right: two fingertips on top of it, thumb underneath (space: the cartridge, +X toward the bullet)

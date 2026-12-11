@@ -25,13 +25,13 @@ def norm(v):
 # ----------------------------------------------------------------- skeleton
 # four fingers: knuckle position, yaw (fan-out, degrees), phalanx lengths, radii at knuckle / joints / tip
 FINGERS = {
-    "index":  dict(mcp=(-0.0305, 0.0010, -0.0940), yaw=-5.0, L=(0.044, 0.026, 0.023), r=(0.0102, 0.0092, 0.0083, 0.0072)),
-    "middle": dict(mcp=(-0.0095, 0.0015, -0.0990), yaw=-1.0, L=(0.048, 0.030, 0.024), r=(0.0104, 0.0094, 0.0084, 0.0073)),
-    "ring":   dict(mcp=( 0.0115, 0.0010, -0.0950), yaw= 3.5, L=(0.044, 0.028, 0.023), r=(0.0098, 0.0088, 0.0079, 0.0069)),
-    "pinky":  dict(mcp=( 0.0305, 0.0000, -0.0860), yaw= 9.0, L=(0.034, 0.020, 0.021), r=(0.0088, 0.0078, 0.0071, 0.0062)),
+    "index":  dict(mcp=(-0.0340, 0.0010, -0.0940), yaw=-5.0, L=(0.044, 0.026, 0.023), r=(0.0114, 0.0103, 0.0093, 0.0081)),
+    "middle": dict(mcp=(-0.0108, 0.0015, -0.0990), yaw=-1.0, L=(0.048, 0.030, 0.024), r=(0.0116, 0.0105, 0.0094, 0.0082)),
+    "ring":   dict(mcp=( 0.0125, 0.0010, -0.0950), yaw= 3.5, L=(0.044, 0.028, 0.023), r=(0.0110, 0.0099, 0.0088, 0.0077)),
+    "pinky":  dict(mcp=( 0.0345, 0.0000, -0.0860), yaw= 9.0, L=(0.034, 0.020, 0.021), r=(0.0099, 0.0087, 0.0080, 0.0069)),
 }
 THUMB = dict(cmc=(-0.0250, -0.0050, -0.0230), dir=norm((-0.60, -0.20, -0.77)), back=(-0.55, 0.80, 0.10),
-             L=(0.044, 0.032, 0.027), r=(0.0128, 0.0108, 0.0097, 0.0084))
+             L=(0.044, 0.032, 0.027), r=(0.0143, 0.0121, 0.0109, 0.0094))
 
 
 def frame(direction, back):
@@ -96,7 +96,7 @@ def palm_sd(px=None, py=None, pz=None):
     """Flat rounded slab: narrow and thin at the wrist, wide at the knuckles, slightly arched."""
     px = X if px is None else px; py = Y if py is None else py; pz = Z if pz is None else pz
     t = np.clip(-pz / 0.094, 0, 1)
-    hx = 0.0290 + 0.0125 * t; hy = 0.0120 + 0.0022 * np.sin(t * np.pi) + 0.0005 * t; r = 0.0105
+    hx = 0.0305 + 0.0160 * t; hy = 0.0135 + 0.0024 * np.sin(t * np.pi) + 0.0005 * t; r = 0.0115
     arch = 0.0030 * (px / 0.04) ** 2                       # edges of the palm curl toward the palmar side
     qx = np.abs(px - 0.0005) - hx + r; qy = np.abs(py + arch) - hy + r
     dxy = np.sqrt(np.maximum(qx, 0) ** 2 + np.maximum(qy, 0) ** 2) + np.minimum(np.maximum(qx, qy), 0) - r
@@ -149,7 +149,7 @@ def nails_sd(px=None, py=None, pz=None):
 def forearm_sd(px=None, py=None, pz=None):
     px = X if px is None else px; py = Y if py is None else py; pz = Z if pz is None else pz
     t = np.clip(pz / 0.25, 0, 1); s = t * t * (3 - 2 * t)
-    a = 0.0290 + 0.0150 * s; b = 0.0190 + 0.0180 * s
+    a = 0.0310 + 0.0190 * s; b = 0.0225 + 0.0215 * s
     k = np.sqrt((px / a) ** 2 + (py / b) ** 2)
     d = (k - 1) * np.minimum(a, b)
     return np.maximum(d, np.maximum(-0.012 - pz, pz - 0.2555))
@@ -288,10 +288,10 @@ for name, chain in CHAINS.items():
             COL.append((b, (a + (bb - a) * t).tolist(), float((ra + (rb - ra) * t) * soft)))
 # the palm touches things with its rim: the pads under the knuckles and the little-finger edge.
 # Its hollow and the ball of the thumb are soft and mould round what is held, so they carry no colliders.
-for px_ in (-0.029, -0.010, 0.010, 0.029):
+for px_ in (-0.033, -0.011, 0.012, 0.034):
     COL.append((0, [px_, -0.0035, -0.084], 0.0110))
 for pz_ in (-0.060, -0.036, -0.014):
-    COL.append((0, [0.027, -0.0045, pz_], 0.0115))
+    COL.append((0, [0.031, -0.0045, pz_], 0.0115))
 
 
 def b64(a, t): return base64.b64encode(np.ascontiguousarray(a.astype(t)).tobytes()).decode()

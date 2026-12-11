@@ -69,7 +69,7 @@ function sleeveGeometry() {
   for (let j = 0; j <= S; j++) {
     const t = j / S, z = .105 + t * t * .75 + t * .1, k = Math.min(1, z / .25), s = k * k * (3 - 2 * k);
     const cuff = j === 0 ? -.0035 : j === 1 ? .003 : 0, fold = .0022 * Math.sin(z * 160) * (j > 1 ? 1 : 0), grow = Math.min(.03, z * .06);
-    const a = .029 + .015 * s + .007 + cuff + fold + grow, b = .019 + .018 * s + .007 + cuff + fold + grow;
+    const a = .031 + .019 * s + .007 + cuff + fold + grow, b = .0225 + .0215 * s + .007 + cuff + fold + grow;
     for (let i = 0; i <= R; i++) { const th = i / R * Math.PI * 2, w = 1 + .035 * Math.sin(th * 3 + z * 45);
       pos.push(Math.cos(th) * a * w, Math.sin(th) * b * w, z); uv.push(i / R, z * 5); }
   }

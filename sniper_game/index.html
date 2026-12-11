@@ -141,7 +141,7 @@ const hasGL = () => { try { const c = document.createElement('canvas'); return !
 game: {
 if (!hasGL()) { showProblem('이 화면에선 3D가 꺼져 있어', '이 미리보기에서는 3D 그래픽(WebGL)을 쓸 수 없어서 게임을 띄울 수 없어. 크롬, 엣지, 사파리 같은 브라우저에서 링크를 열면 바로 플레이할 수 있어.'); break game; }
 const $ = id => document.getElementById(id);
-const ROUND = 60, G = 9.81, CYCLE = 1.35, T_OPEN = .6, T_RND = .5, T_CLOSE = .75;
+const ROUND = 60, G = 9.81, CYCLE = 1.35, T_OPEN = .6, T_RND = .68, T_CLOSE = .75;
 // weapons: muzzle velocity (m/s), zero distance (m), magazine size
 const WPN = {knife: {name: '칼', v0: 1, zero: 1, mag: 0, ammo: 0}, rifle: {name: '저격총', v0: 900, zero: 100, mag: 5, ammo: 5}, pistol: {name: '권총', v0: 375, zero: 25, mag: 17, ammo: 17}};
 for (const w of Object.values(WPN)) w.zeroAngle = G * w.zero / (2 * w.v0 * w.v0);   // barrel tilt so the bullet crosses the sight line at the zero
@@ -283,7 +283,7 @@ const flagBase = flagGeo.attributes.position.array.slice();
 
 // ---------- rifle viewmodel
 const rifle = new THREE.Group(); camera.add(rifle);
-const RIFLE_BASE = new THREE.Vector3(.2, -.45, -.4);
+const RIFLE_BASE = new THREE.Vector3(.13, -.33, -.46), RIFLE_YAW = .06;   // held low at the centre, close, muzzle toward the middle of the view
 rifle.position.copy(RIFLE_BASE);
 const pistol = new THREE.Group(); pistol.visible = false; camera.add(pistol);
 // models = *_mesh.json (geometry) + tex/*.png (colour, normal, roughness, metalness per material)
@@ -328,7 +328,7 @@ const anchor = (pt, parent, dy = 0) => { const o = new THREE.Object3D(); o.posit
     const [rf, at, ps, kn] = await Promise.all([loadMeshes('knife_mesh.json').catch(() => null)].concat([loadMeshes('rifle_mesh.json'), loadMeshes('attach_mesh.json').catch(() => ({meshes: []})), loadMeshes('pistol_mesh.json').catch(() => null)])).then(r => [r[1], r[2], r[3], r[0]]);
     const [hd, RS, SD] = await Promise.all([loadHandData('hand_mesh.json'), fetch('rifle_sdf.json').then(r => r.json()), fetch('pistol_sdf.json').then(r => r.json())]);
     handR = new Hand(hd, 1, camera); handL = new Hand(hd, -1, camera); handR.root.add(roundMount, knifeMount); handR.root.visible = handL.root.visible = false;
-    AWAY.rifleR = gripFrame(handR, [.46, -.62, -.2], [-.3, .6, -.75], [.8, .5, .2]); AWAY.rifleL = gripFrame(handL, [-.42, -.72, -.15], [.3, .6, -.75], [-.8, .5, .2]);
+    AWAY.rifleR = gripFrame(handR, [.42, -.5, -.22], [-.75, .2, -.6], [.1, .95, .25]); AWAY.rifleL = gripFrame(handL, [-.42, -.72, -.15], [.3, .6, -.75], [-.8, .5, .2]);
     AWAY.pistolL = gripFrame(handL, [-.4, -.62, -.3], [.35, .6, -.7], [-.8, .5, .2]);
     const m = new THREE.Group(); m.rotation.y = Math.PI / 2; rifleModel = m;
     const meta = rf.meta, axisY = meta.axis[1];
@@ -400,8 +400,8 @@ const cartridge = new THREE.Group();
   cartridge.add(c, b); cartridge.rotation.z = -Math.PI / 2; cartridge.visible = false; roundMount.add(cartridge); }   // bullet toward +X
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 // which way each forearm leaves the wrist (camera space): the elbows are off screen, below and behind
-const ELBOW = {rifleR: V3(.5, -.25, .8), rifleL: V3(-.35, -.55, .75), pistolR: V3(.22, -.5, .84), pistolL: V3(-.3, -.5, .81), rackL: V3(-.8, -.55, .25), knifeL: V3(-.3, -.85, .4)};
-const HIP = {x: .12, y: -.15, z: -.47, rx: .03, ry: .04, rz: -.03};   // pistol hip pose: both hands, gun out in front and a little right of centre
+const ELBOW = {rifleR: V3(.5, -.25, .8), reachR: V3(.92, -.32, .2), rifleL: V3(-.35, -.55, .75), pistolR: V3(.22, -.5, .84), pistolL: V3(-.3, -.5, .81), rackL: V3(-.8, -.55, .25), knifeL: V3(-.3, -.85, .4)};
+const HIP = {x: .04, y: -.14, z: -.38, rx: .02, ry: .03, rz: -.02};   // pistol hip pose: both hands, gun out in front and a little right of centre
 function eject() {
   const port = S.shown === 'pistol' ? PA.port : A.port; if (!port) return;
   const c = new THREE.Mesh(casingGeo, brassMat); port.getWorldPosition(c.position); const isP = S.shown === 'pistol'; if (isP) c.scale.set(.75, .5, .75); c.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
@@ -1038,9 +1038,10 @@ renderer.setAnimationLoop(() => {
   // viewmodel: recoil kick, then the rifle comes up and rolls so the bolt work / loading is in view
   const pc = anim.pose, pr = anim.rpose, kick = Math.min(S.recoil, .08) * (.5 + .5 * ST.shake);
   rifle.visible = S.shown === 'rifle' && (!S.aim || camera.fov > 30);
-  rifle.position.set(RIFLE_BASE.x - pc * .11 - pr * .13, RIFLE_BASE.y + pc * .19 + pr * .2 + Math.sin(S.t * 1.6) * .003 - pst.swap * .45, RIFLE_BASE.z - pc * .2 - pr * .2 + kick * 1.6);
+  // pc: bolt work (rifle tips up and rolls a little); pr: loading (muzzle well up and to the left, rolled so the open action faces the eye)
+  rifle.position.set(RIFLE_BASE.x - pc * .06 - pr * .2, RIFLE_BASE.y + pc * .1 + pr * .16 + Math.sin(S.t * 1.6) * .003 - pst.swap * .45, RIFLE_BASE.z - pc * .1 - pr * .12 + kick * 1.6);
   if (S.vmLift) rifle.position.add(S.vmLift);   // test hook: lift the viewmodel into view for inspection
-  rifle.rotation.set(kick * 1.5 + pc * .17 + pr * .2 - pst.swap * .5, pc * .26 + pr * .3, pc * .6 + pr * .7);
+  rifle.rotation.set(kick * 1.5 + pc * .17 + pr * .62 - pst.swap * .5, RIFLE_YAW + pc * .2 + pr * .42, pc * .5 + pr * .95);
   if (ms.pose || ms.bump) {                          // magazine change: muzzle up, rifle rolled so the magazine well faces in
     rifle.position.x -= ms.pose * .2; rifle.position.y += ms.pose * .3 + ms.bump * .012; rifle.position.z -= ms.pose * .14;
     rifle.rotation.x += ms.pose * .38 + ms.bump * .03; rifle.rotation.y += ms.pose * .12; rifle.rotation.z -= ms.pose * 1.05;
@@ -1077,7 +1078,7 @@ renderer.setAnimationLoop(() => {
       .mix(held(A.knob, H.knob.frame), H.knob.pose, hand.K)
       .mix(AWAY.rifleR, H.pinch.pose, Math.min(1, hand.P))
       .mix(_hm.copy(camera.matrixWorldInverse).multiply(A.load.matrixWorld).multiply(_ht.makeRotationZ(-.3 + hand.push * .22).setPosition(.012, .03 - hand.push * .022, .002)).multiply(H.pinch.frame), H.pinch.pose, hand.L)
-      .apply(handR, ELBOW.rifleR);
+      .apply(handR, _ka.copy(ELBOW.rifleR).lerp(ELBOW.reachR, Math.min(1, hand.K + hand.P + hand.L)));   // off the stock, the arm comes in from the right
     // left hand: fore-end -> box magazine -> off screen with the old magazine
     A.magHold.position.set(A.mag.position.x, A.mag.position.y - .03 - ms.out * .17, 0); A.magHold.updateMatrixWorld();
     mixL.set(held(rifleModel, H.fore.frame), H.fore.pose).mix(held(A.magHold, H.mag.frame), H.mag.pose, ms.hand).mix(AWAY.rifleL, H.mag.pose, ms.away).apply(handL, ELBOW.rifleL);
