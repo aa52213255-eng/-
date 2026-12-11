@@ -369,7 +369,7 @@ const cartridge = new THREE.Group();
   const b = new THREE.Mesh(new THREE.ConeGeometry(.0055, .024, 10), copperMat); b.position.y = .038;
   cartridge.add(c, b); cartridge.rotation.z = Math.PI / 2; cartridge.position.set(0, 0, 0); cartridge.visible = false; armR.pinch.add(cartridge); }
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
-const ELBOW_R = V3(.55, -.75, .12), ELBOW_L = V3(-.3, -.78, .05), ELBOW_PR = V3(.34, -.6, .3), ELBOW_PL = V3(-.36, -.62, .25);
+const ELBOW_R = V3(.55, -.75, .12), ELBOW_L = V3(-.3, -.78, .05), ELBOW_PR = V3(.3, -.6, .3), ELBOW_PL = V3(-.28, -.62, .25);
 const PALM = {grip: V3(-1, .15, .1), knob: V3(-.55, .35, -.6), pinch: V3(-.45, -.75, -.3), support: V3(.25, 1, .1)};
 function eject() {
   const port = S.shown === 'pistol' ? PA.port : A.port; if (!port) return;
@@ -426,12 +426,12 @@ const anim = {kind: null, t: 0, n: 0, loaded: 0, done: new Set(), pose: 0, rpose
 const bolt = {lift: 0, slide: 0}, hand = {K: 0, P: 0, L: 0, push: 0};
 const knifeTilt = new THREE.Group(); let knifeReady = false;
 const kn = {swing: 0, stab: 0, dir: 1};   // knife attack progress
-const pst = {slide: 0, mag: 0, lock: false, left: 0, well: 0, tilt: 0, swap: 0};   // pistol slide / magazine / left hand, weapon swap dip
+const pst = {slide: 0, mag: 0, lock: false, left: 0, well: 0, tilt: 0, swap: 0, bump: 0};   // pistol slide / magazine / left hand, weapon swap dip
 S.anim = anim;   // exposed with S (window.game) for automated checks
 const ss = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 const once = (key, cond, fn) => { if (cond && !anim.done.has(key)) { anim.done.add(key); fn(); } };
 function startAnim(kind) { anim.kind = kind; anim.t = 0; anim.loaded = 0; anim.done.clear(); }
-function endAnim() { kn.swing = kn.stab = 0; pst.slide = pst.lock ? 1 : 0; pst.mag = pst.left = pst.well = pst.tilt = pst.swap = 0; anim.kind = null; anim.pose = anim.rpose = 0; bolt.lift = bolt.slide = 0; hand.K = hand.P = hand.L = hand.push = 0; S.cycle = 0; S.reload = 0; S.scopeOut = false; cartridge.visible = false;
+function endAnim() { kn.swing = kn.stab = 0; pst.slide = pst.lock ? 1 : 0; pst.mag = pst.left = pst.well = pst.tilt = pst.swap = pst.bump = 0; anim.kind = null; anim.pose = anim.rpose = 0; bolt.lift = bolt.slide = 0; hand.K = hand.P = hand.L = hand.push = 0; S.cycle = 0; S.reload = 0; S.scopeOut = false; cartridge.visible = false;
   if (anim.want) { anim.want = false; reload(); } }
 window.game = S;
 let best = 0; try { best = +localStorage.getItem('sniperBest') || 0; } catch (e) {}
@@ -588,12 +588,17 @@ function stepAnim(dt) {
     return;
   }
   if (anim.kind === 'preload') {                      // pistol: drop the magazine, seat a fresh one, release the slide
-    S.scopeOut = true; S.reload = Math.max(.01, 1.5 - t); pst.tilt = ss(0, .25, t) - ss(1.2, 1.5, t);
-    pst.left = t < .5 ? ss(0, .3, t) : 1 - ss(.5, .64, t); pst.well = ss(.5, .64, t) - ss(1.02, 1.22, t);
-    pst.mag = t < .55 ? ss(.1, .4, t) : 1 - ss(.62, .95, t);
-    once('rel', t > .1, () => sfx.click(0, 2000)); once('seat', t > .95, () => { S.ammo = WPN.pistol.mag; sfx.bolt(1700); });
-    if (pst.lock) once('slide', t > 1.25, () => { pst.lock = false; pst.slide = 0; sfx.slide(2600); });
-    if (t >= 1.5) endAnim();
+    // PUBG-style: cant the gun up, the old magazine falls free, the left hand brings a fresh one from the belt and slaps it home, slide release when empty
+    once('init', true, () => { anim.empty = pst.lock; });
+    const E = anim.empty ? 1.75 : 1.5;
+    S.scopeOut = true; S.reload = Math.max(.01, E - t); pst.tilt = ss(0, .22, t) - ss(E - .3, E, t);
+    pst.left = ss(.05, .3, t) - ss(.9, 1, t); pst.well = ss(.68, .9, t) - ss(E - .4, E - .1, t);
+    const fall = Math.min(1, Math.max(0, (t - .15) / .27));
+    pst.mag = t < .62 ? fall * fall : 1 - .88 * ss(.7, .98, t) - .12 * ss(1.02, 1.07, t);
+    pst.bump = ss(1.03, 1.07, t) - ss(1.07, 1.22, t) - (anim.empty ? .7 * (ss(1.36, 1.39, t) - ss(1.39, 1.52, t)) : 0);
+    once('rel', t > .15, () => { sfx.click(0, 2000); sfx.click(.4, 700); }); once('seat', t > 1.05, () => { S.ammo = WPN.pistol.mag; sfx.bolt(1700); });
+    if (anim.empty) once('slide', t > 1.36, () => { pst.lock = false; pst.slide = 0; sfx.slide(2600); });
+    if (t >= E) endAnim();
     return;
   }
   if (anim.kind === 'cycle') {
@@ -781,8 +786,8 @@ renderer.setAnimationLoop(() => {
   S.aimBlend += ((S.aim && S.shown === 'pistol' ? 1 : 0) - S.aimBlend) * Math.min(1, dt * 14);
   if (pistolMeta) {
     const a = S.aimBlend, sr = pistolMeta.sightRear, bob = Math.sin(S.t * 1.7) * .002;
-    pistol.position.set(.13 * (1 - a), (-.2) * (1 - a) + (-sr[1] - .0015) * a + bob - pst.swap * .4 - pst.tilt * .03, -.42 * (1 - a) + (-.36 + sr[0]) * a + kick * .9);
-    pistol.rotation.set(kick * 3.2 - pst.swap * .7 + pst.tilt * .35, -.05 * (1 - a) + pst.tilt * .25, pst.tilt * .45);
+    pistol.position.set(.1 * (1 - a) - pst.tilt * .03, (-.19) * (1 - a) + (-sr[1] - .0015) * a + bob - pst.swap * .4 + pst.tilt * .035 + pst.bump * .012, -.45 * (1 - a) + (-.36 + sr[0]) * a + kick * .9 + pst.tilt * .04);
+    pistol.rotation.set(kick * 3.2 - pst.swap * .7 + pst.tilt * .4 + pst.bump * .04, .03 * (1 - a) + pst.tilt * .25, -pst.tilt * .5);
     slideGrp.position.x = -pst.slide * pistolMeta.slideTravel;
     const ax = pistolMeta.magAxis, drop = pst.mag * .26; magGrp.position.set(ax[0] * drop, ax[1] * drop, 0); magGrp.visible = pst.mag < .98;
   }
@@ -808,9 +813,9 @@ renderer.setAnimationLoop(() => {
     armL.root.visible = false;
   } else if (armsOn) {                               // two-handed pistol hold; the left hand does the magazine change
     armR.pose({pistolR: 1}); armR.place(P(PA.grip).add(V3(.016, -.012, 0)), ELBOW_PR, V3(-1, .05, .1), .034);
-    const ax = pistolMeta.magAxis, well = P(PA.magwell).add(V3(0, -.03 - pst.mag * .2, .02));
+    const ax = pistolMeta.magAxis, well = P(PA.magwell).add(V3(-.013 - pst.mag * .09, -.027 - pst.mag * .18, .02));
     const tl = P(PA.support).add(V3(-.019, -.006, -.004)).lerp(V3(-.34, -.62, -.2), pst.left).lerp(well, pst.well);
-    armL.pose({pistolL: 1 - pst.well * .5 - pst.left * .5, relax: (pst.well + pst.left) * .5}); armL.place(tl, ELBOW_PL, V3(1, .05, .1).lerp(V3(.2, 1, .1), pst.well).normalize(), .034);
+    armL.pose({pistolL: 1 - pst.well * .5 - pst.left * .5, relax: (pst.well + pst.left) * .5}); armL.place(tl, ELBOW_PL, V3(1, .05, .1).lerp(V3(.55, .85, .1), pst.well).normalize(), .034);
   }
   for (let i = casings.length - 1; i >= 0; i--) { const c = casings[i], u = c.userData; u.t += dt; u.v.y -= G * dt; c.position.addScaledVector(u.v, dt);
     c.rotation.x += u.w.x * dt; c.rotation.y += u.w.y * dt; c.rotation.z += u.w.z * dt; if (u.t > 1.6 || c.position.y < 0) { scene.remove(c); casings.splice(i, 1); } }
