@@ -1,0 +1,55 @@
+newmtl ptan
+Kd 1 1 1
+Ks 0.000 0.000 0.000
+Ns 56.0
+d 1
+illum 2
+map_Kd textures/ptan_color.png
+norm textures/ptan_normal.png
+map_Pr textures/ptan_roughness.png
+map_Pm textures/ptan_metalness.png
+
+newmtl pgrip
+Kd 1 1 1
+Ks 0.000 0.000 0.000
+Ns 28.0
+d 1
+illum 2
+map_Kd textures/pgrip_color.png
+norm textures/pgrip_normal.png
+map_Pr textures/pgrip_roughness.png
+map_Pm textures/pgrip_metalness.png
+
+newmtl pslide
+Kd 1 1 1
+Ks 0.300 0.300 0.300
+Ns 112.0
+d 1
+illum 2
+map_Kd textures/pslide_color.png
+norm textures/pslide_normal.png
+map_Pr textures/pslide_roughness.png
+map_Pm textures/pslide_metalness.png
+
+newmtl psteel
+Kd 1 1 1
+Ks 0.450 0.450 0.450
+Ns 132.0
+d 1
+illum 2
+map_Kd textures/psteel_color.png
+norm textures/psteel_normal.png
+map_Pr textures/psteel_roughness.png
+map_Pm textures/psteel_metalness.png
+
+newmtl pblack
+Kd 1 1 1
+Ks 0.000 0.000 0.000
+Ns 84.0
+d 1
+illum 2
+map_Kd textures/pblack_color.png
+norm textures/pblack_normal.png
+map_Pr textures/pblack_roughness.png
+map_Pm textures/pblack_metalness.png
+

@@ -69,7 +69,23 @@ def make(name, base_lin, metal, rough, seed):
     rng = np.random.default_rng(seed)
     base = np.array(base_lin)
     n = SIZE
-    if name == "stock":
+    if name == "polymer":
+        # injection-moulded pistol frame: very fine matte grain, faint flow marks
+        grain = noise(rng, 110, 240)
+        flow = noise(rng, 2, 7, aniso=4.0)
+        height = grain * 0.5
+        col = base * (1 + 0.05 * grain + 0.05 * flow)[..., None]
+        r = rough + 0.04 * grain - 0.03 * flow
+        nrm = normal_from_height(height, 0.3)
+    elif name == "stipple":
+        # grip panel: dense raised pebble texture
+        peb = np.tanh(noise(rng, 26, 44) * 1.8)
+        fine = noise(rng, 120, 240)
+        height = peb * 1.6 + fine * 0.2
+        col = base * (1 + 0.10 * peb + 0.04 * fine)[..., None]
+        r = rough + 0.06 * peb
+        nrm = normal_from_height(height, 1.5)
+    elif name == "stock":
         # moulded synthetic stock: fine pebbled/stippled surface + gentle mottling
         pebble = noise(rng, 90, 200)
         pebble = np.tanh(pebble * 1.4)
