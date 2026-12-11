@@ -5,13 +5,15 @@ Coordinates while building are the photo's pixels: X = along the rifle
 camera, the bolt-handle side). On export Y is flipped to "up" and everything
 is scaled to metres.
 
-Run:  python3 build_rifle.py   -> rifle.glb, rifle.obj, rifle.mtl, preview_*.png
+Run:  python3 build_rifle.py   -> rifle.glb, rifle.obj, rifle.mtl, textures/*.png
 """
 import json
 import struct
 import os
 import numpy as np
 from PIL import Image
+import io
+import textures as tex
 
 OUT = os.path.dirname(os.path.abspath(__file__))
 SCALE = 0.0019  # metres per photo pixel
@@ -268,6 +270,32 @@ for rx in (268, 346):
         cyl("steel", (rx, SCOPE_Y, sz * 13.2), (0, -1, 0), 1.2, 2.6, 1.5, seg=10, bevel=0.3)
 
 # ------------------------------------------------------- collect + export
+# real-world size of one texture tile, in metres, per material
+TILE = {"stock": 0.07, "rubber": 0.05, "metal": 0.05, "scope": 0.06, "steel": 0.03, "lens": 0.04}
+NODE_NAMES = {"stock": "Stock", "rubber": "RecoilPad", "metal": "Metal",
+              "scope": "Scope", "steel": "Bolt", "lens": "Lens"}
+
+
+def box_uv(V, N, F, tile):
+    """Box-projection UVs. Each triangle is projected along its dominant axis;
+    vertices shared by differently-projected triangles are split. Normals stay
+    the smooth ones computed before the split, so shading is unchanged."""
+    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    axis = np.abs(fn).argmax(axis=1)
+    key = F * 3 + axis[:, None]
+    uniq, inv = np.unique(key.reshape(-1), return_inverse=True)
+    src = uniq // 3
+    ax = uniq % 3
+    V2, N2 = V[src], N[src]
+    pick = {0: (2, 1), 1: (0, 2), 2: (0, 1)}
+    UV = np.zeros((len(src), 2))
+    for a, (i, j) in pick.items():
+        sel = ax == a
+        UV[sel, 0] = V2[sel, i] / tile
+        UV[sel, 1] = -V2[sel, j] / tile
+    return V2, N2, UV, inv.reshape(-1, 3)
+
+
 def finish():
     out = {}
     allv = np.concatenate([np.concatenate(p["v"]) for p in parts.values() if p["v"]])
@@ -284,17 +312,44 @@ def finish():
         for i in range(3):
             np.add.at(N, F[:, i], fn)
         N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
-        out[m] = (V.astype(np.float32), N.astype(np.float32), F.astype(np.uint32))
+        V, N, UV, F = box_uv(V, N, F, TILE[m])
+        out[m] = (V.astype(np.float32), N.astype(np.float32),
+                  UV.astype(np.float32), F.astype(np.uint32))
     return out
 
 
-def write_glb(meshes, path):
-    buf = bytearray()
-    views, accessors, prims, mats = [], [], [], []
+def make_textures(folder):
+    """Generate every map, save PNGs (for Roblox SurfaceAppearance) and return
+    PNG bytes for the GLB: color, normal, and packed metallic-roughness."""
+    os.makedirs(folder, exist_ok=True)
+    packed = {}
+    for seed, (name, (col, metal, rough)) in enumerate(MATERIALS.items()):
+        maps = tex.make(name, col, metal, rough, seed=100 + seed)
+        files = {}
+        for kind, arr in maps.items():
+            mode = "RGB" if arr.ndim == 3 else "L"
+            Image.fromarray(arr, mode).save(os.path.join(folder, f"{name}_{kind}.png"), optimize=True)
+        mr = np.zeros((*maps["roughness"].shape, 3), np.uint8)
+        mr[..., 1], mr[..., 2] = maps["roughness"], maps["metalness"]   # glTF: G=rough, B=metal
+        for kind, arr in (("color", maps["color"]), ("normal", maps["normal"]), ("mr", mr)):
+            b = io.BytesIO()
+            Image.fromarray(arr, "RGB").save(b, "PNG", optimize=True)
+            files[kind] = b.getvalue()
+        packed[name] = files
+    return packed
 
-    def push(arr, target, ctype, atype, minmax=False):
+
+def write_glb(meshes, pngs, path):
+    buf = bytearray()
+    views, accessors, mats, meshes_js, nodes = [], [], [], [], []
+    images, textures_js = [], []
+
+    def align():
         while len(buf) % 4:
             buf.append(0)
+
+    def push(arr, target, ctype, atype, minmax=False):
+        align()
         views.append({"buffer": 0, "byteOffset": len(buf), "byteLength": arr.nbytes, "target": target})
         buf.extend(arr.tobytes())
         acc = {"bufferView": len(views) - 1, "componentType": ctype,
@@ -304,24 +359,39 @@ def write_glb(meshes, path):
         accessors.append(acc)
         return len(accessors) - 1
 
-    for name, (V, N, F) in meshes.items():
-        col, metal, rough = MATERIALS[name]
+    def image(data, name):
+        align()
+        views.append({"buffer": 0, "byteOffset": len(buf), "byteLength": len(data)})
+        buf.extend(data)
+        images.append({"bufferView": len(views) - 1, "mimeType": "image/png", "name": name})
+        textures_js.append({"sampler": 0, "source": len(images) - 1, "name": name})
+        return len(textures_js) - 1
+
+    for name, (V, N, UV, F) in meshes.items():
+        t = pngs[name]
         mats.append({"name": name, "pbrMetallicRoughness": {
-            "baseColorFactor": [*col, 1.0], "metallicFactor": metal, "roughnessFactor": rough}})
-        prims.append({"attributes": {"POSITION": push(V, 34962, 5126, "VEC3", True),
-                                     "NORMAL": push(N, 34962, 5126, "VEC3")},
-                      "indices": push(F.reshape(-1), 34963, 5125, "SCALAR"),
-                      "material": len(mats) - 1})
+            "baseColorTexture": {"index": image(t["color"], name + "_color")},
+            "metallicRoughnessTexture": {"index": image(t["mr"], name + "_metalRough")},
+            "metallicFactor": 1.0, "roughnessFactor": 1.0},
+            "normalTexture": {"index": image(t["normal"], name + "_normal"), "scale": 1.0}})
+        prim = {"attributes": {"POSITION": push(V, 34962, 5126, "VEC3", True),
+                               "NORMAL": push(N, 34962, 5126, "VEC3"),
+                               "TEXCOORD_0": push(UV, 34962, 5126, "VEC2")},
+                "indices": push(F.reshape(-1), 34963, 5125, "SCALAR"),
+                "material": len(mats) - 1}
+        meshes_js.append({"name": NODE_NAMES[name], "primitives": [prim]})
+        nodes.append({"mesh": len(meshes_js) - 1, "name": NODE_NAMES[name]})
+    nodes.insert(0, {"name": "SniperRifle", "children": list(range(1, len(nodes) + 1))})
     gltf = {"asset": {"version": "2.0", "generator": "build_rifle.py"},
             "scene": 0, "scenes": [{"nodes": [0]}],
-            "nodes": [{"mesh": 0, "name": "SniperRifle"}],
-            "meshes": [{"name": "SniperRifle", "primitives": prims}],
-            "materials": mats, "accessors": accessors, "bufferViews": views,
+            "nodes": nodes, "meshes": meshes_js, "materials": mats,
+            "textures": textures_js, "images": images,
+            "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
+            "accessors": accessors, "bufferViews": views,
             "buffers": [{"byteLength": len(buf)}]}
     js = json.dumps(gltf, separators=(",", ":")).encode()
     js += b" " * (-len(js) % 4)
-    while len(buf) % 4:
-        buf.append(0)
+    align()
     with open(path, "wb") as f:
         f.write(struct.pack("<III", 0x46546C67, 2, 28 + len(js) + len(buf)))
         f.write(struct.pack("<II", len(js), 0x4E4F534A) + js)
@@ -332,78 +402,35 @@ def write_obj(meshes, path):
     base = os.path.splitext(path)[0]
     with open(base + ".mtl", "w") as f:
         for name, (col, metal, rough) in MATERIALS.items():
-            f.write(f"newmtl {name}\nKd {col[0]:.4f} {col[1]:.4f} {col[2]:.4f}\n"
+            f.write(f"newmtl {name}\nKd 1 1 1\n"
                     f"Ks {metal * 0.5:.3f} {metal * 0.5:.3f} {metal * 0.5:.3f}\n"
-                    f"Ns {(1 - rough) * 200:.1f}\nd 1\nillum 2\n\n")
+                    f"Ns {(1 - rough) * 200:.1f}\nd 1\nillum 2\n"
+                    f"map_Kd textures/{name}_color.png\n"
+                    f"norm textures/{name}_normal.png\n"
+                    f"map_Pr textures/{name}_roughness.png\n"
+                    f"map_Pm textures/{name}_metalness.png\n\n")
     with open(path, "w") as f:
         f.write(f"mtllib {os.path.basename(base)}.mtl\n")
         off = 1
-        for name, (V, N, F) in meshes.items():
-            f.write(f"o {name}\n")
-            for v in V:
-                f.write(f"v {v[0]:.6f} {v[1]:.6f} {v[2]:.6f}\n")
-            for n in N:
-                f.write(f"vn {n[0]:.4f} {n[1]:.4f} {n[2]:.4f}\n")
+        for name, (V, N, UV, F) in meshes.items():
+            f.write(f"o {NODE_NAMES[name]}\n")
+            f.writelines(f"v {v[0]:.6f} {v[1]:.6f} {v[2]:.6f}\n" for v in V)
+            f.writelines(f"vt {t[0]:.5f} {1 - t[1]:.5f}\n" for t in UV)
+            f.writelines(f"vn {n[0]:.4f} {n[1]:.4f} {n[2]:.4f}\n" for n in N)
             f.write(f"usemtl {name}\n")
             for a, b, c in F + off:
-                f.write(f"f {a}//{a} {b}//{b} {c}//{c}\n")
+                f.write(f"f {a}/{a}/{a} {b}/{b}/{b} {c}/{c}/{c}\n")
             off += len(V)
-
-
-def render(meshes, path, yaw=0.0, pitch=0.0, width=1600, pad=40):
-    """Small software renderer (orthographic, z-buffer) for the preview images."""
-    cy, sy, cp, sp = np.cos(yaw), np.sin(yaw), np.cos(pitch), np.sin(pitch)
-    R = np.array([[1, 0, 0], [0, cp, -sp], [0, sp, cp]]) @ np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
-    tv = {m: (V @ R.T, N @ R.T, F) for m, (V, N, F) in meshes.items()}
-    allv = np.concatenate([v for v, _, _ in tv.values()])
-    lo, hi = allv.min(axis=0), allv.max(axis=0)
-    k = (width - 2 * pad) / (hi[0] - lo[0])
-    height = int((hi[1] - lo[1]) * k) + 2 * pad
-    img = np.full((height, width, 3), 0.93)
-    zbuf = np.full((height, width), -1e9)
-    light = np.array([-0.35, 0.65, 0.68]); light /= np.linalg.norm(light)
-    half = light + np.array([0, 0, 1.0]); half /= np.linalg.norm(half)
-    for m, (V, N, F) in tv.items():
-        col, metal, rough = MATERIALS[m]
-        col = np.array(col) ** (1 / 2.2)                     # display gamma
-        P = np.stack([(V[:, 0] - lo[0]) * k + pad, (hi[1] - V[:, 1]) * k + pad, V[:, 2]], axis=1)
-        for tri in F:
-            p, n = P[tri], N[tri]
-            x0, x1 = int(max(np.floor(p[:, 0].min()), 0)), int(min(np.ceil(p[:, 0].max()), width - 1))
-            y0, y1 = int(max(np.floor(p[:, 1].min()), 0)), int(min(np.ceil(p[:, 1].max()), height - 1))
-            if x1 < x0 or y1 < y0:
-                continue
-            d = (p[1, 1] - p[2, 1]) * (p[0, 0] - p[2, 0]) + (p[2, 0] - p[1, 0]) * (p[0, 1] - p[2, 1])
-            if abs(d) < 1e-9:
-                continue
-            gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
-            w0 = ((p[1, 1] - p[2, 1]) * (gx - p[2, 0]) + (p[2, 0] - p[1, 0]) * (gy - p[2, 1])) / d
-            w1 = ((p[2, 1] - p[0, 1]) * (gx - p[2, 0]) + (p[0, 0] - p[2, 0]) * (gy - p[2, 1])) / d
-            w2 = 1 - w0 - w1
-            z = w0 * p[0, 2] + w1 * p[1, 2] + w2 * p[2, 2]
-            sub = zbuf[y0:y1 + 1, x0:x1 + 1]
-            ok = (w0 >= 0) & (w1 >= 0) & (w2 >= 0) & (z > sub)
-            if not ok.any():
-                continue
-            nn = w0[..., None] * n[0] + w1[..., None] * n[1] + w2[..., None] * n[2]
-            nn /= np.maximum(np.linalg.norm(nn, axis=2, keepdims=True), 1e-9)
-            diff = np.clip(nn @ light, 0, 1)
-            spec = np.clip(nn @ half, 0, 1) ** (8 + 90 * (1 - rough)) * (0.25 + 0.6 * metal) * (1 - rough)
-            shade = (0.45 + 0.75 * diff)[..., None] * col + spec[..., None]
-            sub[ok] = z[ok]
-            img[y0:y1 + 1, x0:x1 + 1][ok] = shade[ok]
-    Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8)).save(path)
 
 
 if __name__ == "__main__":
     meshes = finish()
-    write_glb(meshes, os.path.join(OUT, "rifle.glb"))
+    pngs = make_textures(os.path.join(OUT, "textures"))
+    write_glb(meshes, pngs, os.path.join(OUT, "rifle.glb"))
     write_obj(meshes, os.path.join(OUT, "rifle.obj"))
-    allv = np.concatenate([v for v, _, _ in meshes.values()])
-    tris = sum(len(f) for _, _, f in meshes.values())
+    allv = np.concatenate([m[0] for m in meshes.values()])
+    tris = {NODE_NAMES[k]: len(m[3]) for k, m in meshes.items()}
     size = allv.max(axis=0) - allv.min(axis=0)
-    print(f"triangles={tris} vertices={len(allv)} size_m={size.round(3).tolist()}")
-    render(meshes, os.path.join(OUT, "preview_side.png"))
-    render(meshes, os.path.join(OUT, "preview_angle.png"), yaw=-0.6, pitch=0.35)
-    render(meshes, os.path.join(OUT, "preview_top.png"), pitch=np.pi / 2)
+    print(f"triangles={sum(tris.values())} per_part={tris} size_m={size.round(3).tolist()}")
+    print(f"glb_mb={os.path.getsize(os.path.join(OUT, 'rifle.glb')) / 1e6:.2f}")
     print("done")

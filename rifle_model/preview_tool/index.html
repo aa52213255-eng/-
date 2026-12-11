@@ -1,0 +1,25 @@
+<!DOCTYPE html><html><head><style>body{margin:0;background:#e9eaec}</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+</head><body><script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+const p=new URLSearchParams(location.search);
+const W=+p.get('w'),H=+p.get('h');
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+r.setSize(W,H); r.toneMapping=THREE.ACESFilmicToneMapping; r.toneMappingExposure=1.0;
+document.body.appendChild(r.domElement);
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0xe9eaec);
+scene.environment=new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(),0.04).texture; scene.environmentIntensity=0.45;
+const key=new THREE.DirectionalLight(0xffffff,2.2); key.position.set(-1,2,2.5); scene.add(key);
+const rim=new THREE.DirectionalLight(0xffffff,1.0); rim.position.set(2,1,-2); scene.add(rim);
+new GLTFLoader().load('rifle.glb',g=>{
+  const m=g.scene; scene.add(m);
+  const box=new THREE.Box3().setFromObject(m), c=box.getCenter(new THREE.Vector3());
+  const [px,py,pz,tx,ty,tz,fov]=p.get('cam').split(',').map(Number);
+  const cam=new THREE.PerspectiveCamera(fov,W/H,0.01,20);
+  cam.position.set(c.x+px,c.y+py,c.z+pz); cam.lookAt(c.x+tx,c.y+ty,c.z+tz);
+  r.render(scene,cam); window.names=[];m.traverse(o=>{if(o.isMesh)names.push(o.name+':'+!!o.material.map+'/'+!!o.material.normalMap+'/'+!!o.material.roughnessMap)});
+  window.done=true;
+},undefined,e=>{window.err=String(e)});
+</script></body></html>
