@@ -419,6 +419,53 @@ function noise(at, dur, freq, gain, type = 'lowpass') {
   const g = actx.createGain(); g.gain.setValueAtTime(gain, at); g.gain.exponentialRampToValueAtTime(.0005, at + dur);
   s.connect(f).connect(g).connect(actx.destination); s.start(at); s.stop(at + dur);
 }
+// knife audio: its own bus with a compressor (punch) and a short outdoor slap-back reverb
+let kBus = null, kVerb = null;
+function knBus() {
+  if (kBus) return kBus;
+  const c = actx.createDynamicsCompressor(); c.threshold.value = -16; c.knee.value = 8; c.ratio.value = 5; c.attack.value = .002; c.release.value = .12;
+  c.connect(actx.destination);
+  const len = actx.sampleRate * .7 | 0, ir = actx.createBuffer(2, len, actx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) { const x = i / len; d[i] = (Math.random() * 2 - 1) * Math.pow(1 - x, 3.2) * (i < actx.sampleRate * .012 ? 0 : 1); } }
+  kVerb = actx.createConvolver(); kVerb.buffer = ir; const wet = actx.createGain(); wet.gain.value = .16; kVerb.connect(wet).connect(c);
+  kBus = actx.createGain(); kBus.connect(c); kBus.connect(kVerb); return kBus;
+}
+const jit = (v, a = .08) => v * (1 + (Math.random() * 2 - 1) * a);
+// band-passed noise whose centre sweeps f0 -> f1 -> f2 while the level swells and dies: the air a blade cuts through
+function swish(at, dur, f0, f1, f2, gain, q = 1.4, pan0 = 0, pan1 = 0) {
+  const s = actx.createBufferSource(); s.buffer = noiseBuf; s.playbackRate.value = jit(1, .15);
+  const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = q;
+  f.frequency.setValueAtTime(f0, at); f.frequency.linearRampToValueAtTime(f1, at + dur * .45); f.frequency.exponentialRampToValueAtTime(f2, at + dur);
+  const g = actx.createGain(); g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(gain, at + dur * .42); g.gain.exponentialRampToValueAtTime(.0003, at + dur);
+  const p = actx.createStereoPanner(); p.pan.setValueAtTime(pan0, at); p.pan.linearRampToValueAtTime(pan1, at + dur);
+  s.connect(f).connect(g).connect(p).connect(knBus()); s.start(at, Math.random() * .5); s.stop(at + dur + .02);
+}
+// pitched hit with a falling pitch: the body thump behind an impact
+function thump(at, f0, f1, dur, gain) {
+  const o = actx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(f0, at); o.frequency.exponentialRampToValueAtTime(f1, at + dur);
+  const g = actx.createGain(); g.gain.setValueAtTime(gain, at); g.gain.exponentialRampToValueAtTime(.0005, at + dur);
+  o.connect(g).connect(knBus()); o.start(at); o.stop(at + dur);
+}
+// burst of tiny clicks: straw and canvas fibres snapping
+function crackle(at, dur, n, freq, gain) {
+  for (let i = 0; i < n; i++) { const t = at + Math.pow(Math.random(), 1.6) * dur, s = actx.createBufferSource(); s.buffer = noiseBuf;
+    const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2.5; f.frequency.value = jit(freq, .45);
+    const g = actx.createGain(), d = .004 + Math.random() * .012, a = gain * (.35 + Math.random() * .65);
+    g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(.0005, t + d);
+    s.connect(f).connect(g).connect(knBus()); s.start(t, Math.random() * .8); s.stop(t + d + .005); }
+}
+// steel ringing: a few inharmonic partials with quick decay
+function ring(at, base, dur, gain) {
+  [1, 1.47, 2.09, 2.96, 3.71].forEach((m, i) => { const o = actx.createOscillator(); o.frequency.value = jit(base * m, .01);
+    const g = actx.createGain(); g.gain.setValueAtTime(gain / (1 + i * .7), at); g.gain.exponentialRampToValueAtTime(.0003, at + dur / (1 + i * .35));
+    o.connect(g).connect(knBus()); o.start(at); o.stop(at + dur); });
+}
+function knNoise(at, dur, freq, gain, type = 'lowpass') {
+  const s = actx.createBufferSource(); s.buffer = noiseBuf;
+  const f = actx.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, at); f.frequency.exponentialRampToValueAtTime(Math.max(80, freq * .3), at + dur);
+  const g = actx.createGain(); g.gain.setValueAtTime(gain, at); g.gain.exponentialRampToValueAtTime(.0005, at + dur);
+  s.connect(f).connect(g).connect(knBus()); s.start(at, Math.random() * .5); s.stop(at + dur);
+}
 function tone(at, freq, dur, gain) {
   const o = actx.createOscillator(); o.frequency.value = freq;
   const g = actx.createGain(); g.gain.setValueAtTime(gain, at); g.gain.exponentialRampToValueAtTime(.0005, at + dur);
@@ -435,10 +482,35 @@ const sfx = {
   bolt(f) { if (!actx) return; const t = actx.currentTime; noise(t, .07, f, .5, 'bandpass'); noise(t + .015, .05, f * .45, .35); },
   slide(f) { if (!actx) return; const t = actx.currentTime; noise(t, .16, f, .22, 'bandpass'); noise(t + .14, .05, f * 1.6, .45, 'bandpass'); },
   tink(d) { if (!actx) return; const t = actx.currentTime + d; tone(t, 5200, .12, .05); tone(t + .09, 6100, .1, .035); tone(t + .2, 5600, .07, .02); },
-  whoosh(f) { if (!actx) return; const t = actx.currentTime + .07; noise(t, .16, f * 2.4, .34, 'bandpass'); noise(t + .02, .2, f, .3, 'bandpass'); noise(t, .09, 5200, .12, 'highpass'); },
-  chop(stab) { if (!actx) return; const t = actx.currentTime;
-    noise(t, .16, 420, .95); tone(t, 85, .16, .6); tone(t, 150, .08, .35); noise(t, .06, 3200, .4, 'bandpass'); noise(t + .02, .12, 1300, .3, 'bandpass');
-    if (stab) { tone(t + .01, 60, .2, .5); noise(t + .09, .1, 900, .2); } },
+  // the swing itself: a low body swoosh plus a thin high whistle off the edge, panned along the arc
+  whoosh(kind, dir = 1, dur = .24) { if (!actx) return; const t = actx.currentTime, p = kind === 'slash' ? .55 * dir : 0;
+    const big = kind === 'heavy' ? 1.35 : kind === 'stab' ? 1.1 : 1;
+    swish(t, dur * big, jit(380), jit(kind === 'slash' ? 1250 : 950), 260, .5 * big, 1.1, p, -p);
+    swish(t + .01, dur * .9 * big, jit(1700), jit(kind === 'slash' ? 4300 : 3300), 1500, .17 * big, 3.2, p, -p);
+    if (kind === 'heavy') swish(t, dur * 1.5, 160, 420, 110, .45, .9); },
+  // impact on the straw dummy; slash = canvas rip, stab = deep punch and a pull out, heavy = both and louder, head = extra crunch
+  chop(kind, head) { if (!actx) return; const t = actx.currentTime, k = kind === 'heavy' ? 1.3 : 1;
+    if (kind === 'slash') {
+      thump(t, jit(150), 55, .14, .55); knNoise(t, .09, 1800, .55, 'bandpass');
+      crackle(t, .11, 26, 3100, .55); swish(t + .005, .16, 2600, 1500, 700, .35, 1.6);     // the rip trailing along the cut
+    } else {
+      thump(t, jit(120) , 42, .26 * k, .95 * k); knNoise(t, .14, 520, .8 * k); knNoise(t, .05, 2400, .4 * k, 'bandpass');
+      crackle(t, .07, 22, 1500, .6 * k);
+      crackle(t + .22, .14, 14, 2400, .3);  knNoise(t + .22, .16, 900, .22, 'bandpass');   // blade pulled back out through the straw
+      if (kind === 'heavy') { thump(t + .015, 75, 32, .35, .6); ring(t + .01, 2350, .25, .05); }
+    }
+    if (head) { crackle(t + .01, .05, 16, 900, .7); thump(t, 210, 90, .08, .4); } },
+  // drawing the knife: steel sliding out of a sheath with a ring, then the flicks of the spin and the grip slap
+  kdraw() { if (!actx) return; const t = actx.currentTime;
+    swish(t, .3, 2500, 7800, 4200, .16, 2.4, .4, .3); knNoise(t, .28, 6000, .06, 'highpass'); ring(t + .26, 2850, .55, .055);
+    swish(t + .3, .12, 900, 2600, 800, .14, 1.8, .3, .1); swish(t + .44, .12, 900, 2800, 800, .14, 1.8, .1, .25);
+    knNoise(t + .58, .05, 380, .45); crackle(t + .58, .03, 6, 900, .25); },
+  // flipping to a reverse grip mid-combo
+  flip() { if (!actx) return; const t = actx.currentTime; swish(t, .13, 1000, 3000, 900, .15, 2, .2, -.1); knNoise(t + .12, .04, 420, .35); },
+  // inspect: small turns, the edge catching light with a faint ring, a spin and a catch
+  turn(r = .04) { if (!actx) return; const t = actx.currentTime; swish(t, .24, 500, 1500, 400, .2, 1.5, .2, -.1); knNoise(t + .2, .05, 300, .3); if (r) ring(t + .08, jit(3150, .05), .4, r); },
+  spin() { if (!actx) return; const t = actx.currentTime; for (let i = 0; i < 3; i++) swish(t + i * .1, .11, 1100, 3200, 900, .2 + i * .04, 1.8, .25 - i * .15, .1 - i * .15);
+    knNoise(t + .32, .05, 400, .4); crackle(t + .32, .03, 5, 1000, .2); },
   thud(d) { if (!actx) return; noise(actx.currentTime + d / 343, .3, 500, .25 / (1 + d / 150)); }
 };
 
@@ -674,7 +746,7 @@ function lungeSetup() {   // a short step in, or a dash to the dummy when it is 
 }
 function startStrike(name) {
   const from = anim.kind ? kCur : null; startAnim('knife'); anim.seq = name; anim.from = from; anim.queue = false; kn.hit = false;
-  S.shots++; kn.dir = KSEQ[name].dir; lungeSetup(); sfx.whoosh(name === 'heavy' || name === 'c3' ? 1500 : 1000);
+  S.shots++; kn.dir = KSEQ[name].dir; lungeSetup();
 }
 // left click chains a 4-hit combo (a click while a strike is playing queues the next); right click is the heavy attack
 function attack(kind) {
@@ -707,7 +779,7 @@ function meleeHit(kind) {
   cut.position.copy(h.object.worldToLocal(p.clone().addScaledVector(n, .004))); h.object.add(cut); cut.lookAt(p.clone().addScaledVector(n, 1)); cut.rotateZ(kind === 'stab' ? .78 : -.35 * d + (Math.random() - .5) * .3);
   cuts.push(cut); if (cuts.length > 14) { const old = cuts.shift(); old.parent && old.parent.remove(old); }
   puff(p, false, .16); puff(p.clone().addScaledVector(n, .1), false, .1);
-  sfx.chop(kind !== 'slash'); popText(`${head ? '급소! ' : ''}${{slash: '베기', stab: '찌르기', heavy: '강공격'}[kind]}  +${pts}`);
+  sfx.chop(kind, head); popText(`${head ? '급소! ' : ''}${{slash: '베기', stab: '찌르기', heavy: '강공격'}[kind]}  +${pts}`);
 }
 function toggleScope() { if (S.weapon === 'knife') return attack('heavy'); if (S.state === 'play' && !S.reload) { S.scoped = !S.scoped; sfx.click(0, 1400); } }
 function reload() {
@@ -736,6 +808,8 @@ function stepAnim(dt) {
     if (Q.hit !== undefined) {
       const lg = ss(.08, .3, u); MV.x = kn.fx + kn.lx * lg; MV.z = kn.fz + kn.lz * lg;
       const st = Q.keys[1][0];                         // the strike starts when the wind-up key is reached
+      once('wh', t > st - .05, () => sfx.whoosh(Q.kind, d, Math.max(.18, Q.hit - st + .14)));
+      if (anim.seq === 'c3') once('flip', t > .08, () => sfx.flip());
       once('go', t > st, () => { kn.fov = Q.kind === 'slash' ? 6 : 4; kn.kr += Q.kind === 'slash' ? -.09 * d : 0; kn.ky += Q.kind === 'slash' ? .045 * d : 0; kn.kp += Q.kind === 'slash' ? -.02 : .02;
         if (Q.trail !== undefined) { kn.trail = 1; trail.rotation.set(-.75, 0, Q.trail); } });
       once('hit', t > Q.hit, () => meleeHit(Q.kind));
@@ -743,6 +817,9 @@ function stepAnim(dt) {
       if (anim.queue && t > Q.hit + .06 && anim.seq[0] === 'c') {   // chained click: go straight into the next hit from where the hand is
         const n = (+anim.seq[1] + 1) % 4; S.knCombo = +anim.seq[1]; S.knLast = S.t; startStrike('c' + n); return; }
     }
+    if (anim.seq === 'kdraw') once('dr', true, () => sfx.kdraw());
+    if (anim.seq === 'inspect') { once('i1', t > .3, () => sfx.turn(0)); once('i2', t > 1.55, () => sfx.turn()); once('i3', t > 2.75, () => sfx.turn(.03));
+      once('i4', t > 3.85, () => sfx.spin()); once('i5', t > 4.6, () => sfx.turn(0)); }
     if (t >= Q.T) { if (anim.seq[0] === 'c') { S.knCombo = +anim.seq[1]; S.knLast = S.t; } endAnim(); }
     return;
   }
