@@ -1,0 +1,22 @@
+newmtl kblade
+Kd 1 1 1
+Ks 0.500 0.500 0.500
+Ns 152.0
+d 1
+illum 2
+map_Kd textures/kblade_color.png
+norm textures/kblade_normal.png
+map_Pr textures/kblade_roughness.png
+map_Pm textures/kblade_metalness.png
+
+newmtl khandle
+Kd 1 1 1
+Ks 0.000 0.000 0.000
+Ns 40.0
+d 1
+illum 2
+map_Kd textures/khandle_color.png
+norm textures/khandle_normal.png
+map_Pr textures/khandle_roughness.png
+map_Pm textures/khandle_metalness.png
+

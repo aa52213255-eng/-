@@ -81,7 +81,8 @@ button:disabled{opacity:.55;cursor:wait}button:focus-visible{outline:3px solid #
         <b>우클릭</b><span>스코프·조준 켜기/끄기 · 휠로 배율</span>
         <b>Shift</b><span>숨 참기 (흔들림 감소, 최대 4초)</span>
         <b>R</b><span>재장전 (저격총은 한 발씩, 발사 버튼으로 중단)</span>
-        <b>1 · 2 · Q</b><span>저격총 / 권총 교체</span>
+        <b>1 · 2 · 3 · Q</b><span>저격총 / 권총 / 칼 교체</span>
+        <b>칼</b><span>좌클릭 베기 · 우클릭 찌르기 (왼쪽 앞 허수아비)</span>
       </div>
     </div>
     <div id="loadoutHome">
@@ -131,7 +132,7 @@ if (!hasGL()) { showProblem('이 화면에선 3D가 꺼져 있어', '이 미리�
 const $ = id => document.getElementById(id);
 const ROUND = 60, G = 9.81, CYCLE = 1.35, T_OPEN = .6, T_RND = .5, T_CLOSE = .75;
 // weapons: muzzle velocity (m/s), zero distance (m), magazine size
-const WPN = {rifle: {name: '저격총', v0: 900, zero: 100, mag: 5, ammo: 5}, pistol: {name: '권총', v0: 375, zero: 25, mag: 17, ammo: 17}};
+const WPN = {knife: {name: '칼', v0: 1, zero: 1, mag: 0, ammo: 0}, rifle: {name: '저격총', v0: 900, zero: 100, mag: 5, ammo: 5}, pistol: {name: '권총', v0: 375, zero: 25, mag: 17, ammo: 17}};
 for (const w of Object.values(WPN)) w.zeroAngle = G * w.zero / (2 * w.v0 * w.v0);   // barrel tilt so the bullet crosses the sight line at the zero
 // rifle stats derived from the chosen attachments (applyLoadout)
 const ST = {recoil: 1, flash: true, quiet: false, loud: false, v0: 1, zMin: 2.5, zMax: 14, zStart: 6, reticle: 'mil', keepAim: false, rnd: T_RND, sway: 1, aimSpeed: 14};
@@ -246,6 +247,22 @@ for (const L of LAYOUT) {
   const t = {...L, grp, hinge, plate, ang: 0, vel: 0, holes: [], x0: L.x};
   plate.userData.t = t; targets.push(t); plates.push(plate);
 }
+// training dummy for the knife, within arm's reach to the front-left
+const dummy = {grp: new THREE.Group(), body: new THREE.Group(), parts: [], ax: 0, az: 0, vx: 0, vz: 0};
+{ const sack = new THREE.MeshStandardMaterial({roughness: 1, map: canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#a58a5c'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < w; i += 3) { g.fillStyle = `rgba(70,50,25,${.1 + Math.random() * .12})`; g.fillRect(i, 0, 1, h); g.fillRect(0, i, w, 1); } }, 3)});
+  const mark = new THREE.MeshStandardMaterial({color: 0xb5372a, roughness: .9});
+  dummy.grp.position.set(-.85, 0, -1.5); dummy.grp.rotation.y = .5; scene.add(dummy.grp);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(.045, .055, .95, 10), postMat); post.position.y = .475; dummy.grp.add(post);
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(.28, .32, .06, 14), postMat); foot.position.y = .03; dummy.grp.add(foot);
+  dummy.body.position.y = .9; dummy.grp.add(dummy.body);
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(.17, .42, 6, 14), sack); torso.position.y = .36;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(.115, 14, 10), sack); head.position.y = .86; head.userData.head = true;
+  const arms = new THREE.Mesh(new THREE.CapsuleGeometry(.05, .62, 4, 8), sack); arms.rotation.z = Math.PI / 2; arms.position.y = .55;
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(.176, .176, .07, 16), mark); band.position.y = .42;
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(.05, .06, .1, 8), postMat); neck.position.y = .72;
+  dummy.body.add(torso, head, arms, band, neck); dummy.parts.push(torso, head, arms, band); }
+
 // wind flag at 60 m
 const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(.04, .05, 5, 8), postMat); flagPole.position.set(-22, 2.5, -60); scene.add(flagPole);
 const flagGeo = new THREE.PlaneGeometry(1.8, .7, 12, 3); flagGeo.translate(.9, 0, 0);
@@ -260,7 +277,7 @@ rifle.position.copy(RIFLE_BASE);
 const pistol = new THREE.Group(); pistol.visible = false; camera.add(pistol);
 // models = *_mesh.json (geometry) + tex/*.png (colour, normal, roughness, metalness per material)
 const MAT_PBR = {stock: [0, .85], rubber: [0, .95], metal: [.7, .45], scope: [.5, .35], steel: [.9, .3], lens: [.9, .08],
-  ptan: [0, .72], pgrip: [0, .86], pslide: [.6, .44], pblack: [0, .58], psteel: [.9, .34]};
+  ptan: [0, .72], pgrip: [0, .86], pslide: [.6, .44], pblack: [0, .58], psteel: [.9, .34], kblade: [1, .24], khandle: [0, .8]};
 const texLoader = new THREE.TextureLoader();
 const b64 = (s, T) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new T(u.buffer); };
 let texDone = 0; const texCache = {}, matCache = {};
@@ -297,7 +314,7 @@ const anchor = (pt, parent, dy = 0) => { const o = new THREE.Object3D(); o.posit
 (async () => {
   try {
     $('go').textContent = '총 불러오는 중… 모델';
-    const [rf, at, ps] = await Promise.all([loadMeshes('rifle_mesh.json'), loadMeshes('attach_mesh.json').catch(() => ({meshes: []})), loadMeshes('pistol_mesh.json').catch(() => null)]);
+    const [rf, at, ps, kn] = await Promise.all([loadMeshes('knife_mesh.json').catch(() => null)].concat([loadMeshes('rifle_mesh.json'), loadMeshes('attach_mesh.json').catch(() => ({meshes: []})), loadMeshes('pistol_mesh.json').catch(() => null)])).then(r => [r[1], r[2], r[3], r[0]]);
     const m = new THREE.Group(); m.rotation.y = Math.PI / 2;
     const meta = rf.meta, axisY = meta.axis[1];
     boltPivot = new THREE.Group(); boltPivot.position.y = axisY; m.add(boltPivot);   // bolt turns and slides on the bore axis
@@ -321,6 +338,11 @@ const anchor = (pt, parent, dy = 0) => { const o = new THREE.Object3D(); o.posit
       for (const mesh of ps.meshes) (mesh.name === 'Slide' ? slideGrp : mesh.name === 'Magazine' ? magGrp : pm).add(mesh);
       for (const k of ['muzzle', 'port', 'grip', 'support', 'magwell']) PA[k] = anchor(ps.meta[k], pm);
       pistolMeta = ps.meta; pistol.add(pm);
+    }
+    if (kn) {                                       // knife lives in the right fist: blade out of the thumb side
+      const inner = new THREE.Group(); inner.rotation.x = Math.PI; inner.position.x = -kn.meta.grip[0];
+      for (const mesh of kn.meshes) inner.add(mesh);
+      knifeTilt.add(inner); knifeTilt.position.set(0, .068, .026); knifeTilt.visible = false; armR.root.add(knifeTilt); knifeReady = true;
     }
     applyLoadout(); ready();
   } catch (e) { console.error(e); $('go').textContent = '총 모델 없이 시작'; ready(); }
@@ -391,6 +413,8 @@ const sfx = {
   bolt(f) { if (!actx) return; const t = actx.currentTime; noise(t, .07, f, .5, 'bandpass'); noise(t + .015, .05, f * .45, .35); },
   slide(f) { if (!actx) return; const t = actx.currentTime; noise(t, .16, f, .22, 'bandpass'); noise(t + .14, .05, f * 1.6, .45, 'bandpass'); },
   tink(d) { if (!actx) return; const t = actx.currentTime + d; tone(t, 5200, .12, .05); tone(t + .09, 6100, .1, .035); tone(t + .2, 5600, .07, .02); },
+  whoosh(f) { if (!actx) return; const t = actx.currentTime; noise(t, .2, f, .22, 'bandpass'); noise(t + .03, .14, f * 2.2, .1, 'bandpass'); },
+  chop() { if (!actx) return; const t = actx.currentTime; noise(t, .13, 520, .6); tone(t, 130, .12, .35); noise(t, .05, 2600, .2, 'bandpass'); },
   thud(d) { if (!actx) return; noise(actx.currentTime + d / 343, .3, 500, .25 / (1 + d / 150)); }
 };
 
@@ -400,12 +424,14 @@ const S = {state: 'menu', time: ROUND, score: 0, shots: 0, hits: 0, center: 0, l
   yaw: 0, pitch: 0, recoil: 0, wind: 0, windBase: 0, t: 0, scopeOut: false, aim: false, punch: 0};
 const anim = {kind: null, t: 0, n: 0, loaded: 0, done: new Set(), pose: 0, rpose: 0};
 const bolt = {lift: 0, slide: 0}, hand = {K: 0, P: 0, L: 0, push: 0};
+const knifeTilt = new THREE.Group(); let knifeReady = false;
+const kn = {swing: 0, stab: 0, dir: 1};   // knife attack progress
 const pst = {slide: 0, mag: 0, lock: false, left: 0, well: 0, tilt: 0, swap: 0};   // pistol slide / magazine / left hand, weapon swap dip
 S.anim = anim;   // exposed with S (window.game) for automated checks
 const ss = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 const once = (key, cond, fn) => { if (cond && !anim.done.has(key)) { anim.done.add(key); fn(); } };
 function startAnim(kind) { anim.kind = kind; anim.t = 0; anim.loaded = 0; anim.done.clear(); }
-function endAnim() { pst.slide = pst.lock ? 1 : 0; pst.mag = pst.left = pst.well = pst.tilt = pst.swap = 0; anim.kind = null; anim.pose = anim.rpose = 0; bolt.lift = bolt.slide = 0; hand.K = hand.P = hand.L = hand.push = 0; S.cycle = 0; S.reload = 0; S.scopeOut = false; cartridge.visible = false; }
+function endAnim() { kn.swing = kn.stab = 0; pst.slide = pst.lock ? 1 : 0; pst.mag = pst.left = pst.well = pst.tilt = pst.swap = 0; anim.kind = null; anim.pose = anim.rpose = 0; bolt.lift = bolt.slide = 0; hand.K = hand.P = hand.L = hand.push = 0; S.cycle = 0; S.reload = 0; S.scopeOut = false; cartridge.visible = false; }
 window.game = S;
 let best = 0; try { best = +localStorage.getItem('sniperBest') || 0; } catch (e) {}
 const showBest = () => { const txt = best ? `최고 점수 ${best}` : ''; $('best').textContent = txt; $('oBest').textContent = txt; };
@@ -473,13 +499,14 @@ function applyLoadout() {
   if (!fx.children.length) { const li = document.createElement('li'); li.textContent = '부착물 없음: 기본 성능'; fx.append(li); }
 }
 function showWeapon(w) {           // which model is in the hands right now
-  S.shown = w; rifle.visible = w === 'rifle'; pistol.visible = w === 'pistol';
-  const mz = (w === 'pistol' ? PA : A).muzzle; if (mz) { mz.add(muzzleFlash); muzzleFlash.scale.setScalar(w === 'pistol' ? .24 : .42); }
+  S.shown = w; rifle.visible = w === 'rifle'; pistol.visible = w === 'pistol'; knifeTilt.visible = w === 'knife';
+  const mz = (w === 'pistol' ? PA : A).muzzle; if (mz && w !== 'knife') { mz.add(muzzleFlash); muzzleFlash.scale.setScalar(w === 'pistol' ? .24 : .42); }
 }
 function switchWeapon(w) {
   if (S.state !== 'play' || anim.kind) return;
-  w = w || (S.weapon === 'rifle' ? 'pistol' : 'rifle');
-  if (w === S.weapon || (w === 'pistol' && !pistolMeta)) return;
+  const have = ['rifle', 'pistol', 'knife'].filter(k => k === 'rifle' || (k === 'pistol' ? pistolMeta : knifeReady));
+  w = w || have[(have.indexOf(S.weapon) + 1) % have.length];
+  if (w === S.weapon || !have.includes(w)) return;
   S.scoped = false; anim.next = w; startAnim('swap'); sfx.click(0, 900);
 }
 
@@ -501,7 +528,7 @@ addEventListener('wheel', e => { if (S.scoped && S.weapon === 'rifle') S.zoom = 
 addEventListener('keydown', e => {
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') S.holding = true;
   if (e.code === 'KeyR') reload();
-  if (e.code === 'Digit1') switchWeapon('rifle'); if (e.code === 'Digit2') switchWeapon('pistol'); if (e.code === 'KeyQ') switchWeapon();
+  if (e.code === 'Digit1') switchWeapon('rifle'); if (e.code === 'Digit2') switchWeapon('pistol'); if (e.code === 'Digit3') switchWeapon('knife'); if (e.code === 'KeyQ') switchWeapon();
   if (e.code === 'Space' && S.state === 'play') { e.preventDefault(); fire(); }
 });
 addEventListener('keyup', e => { if (e.code.startsWith('Shift')) S.holding = false; });
@@ -512,7 +539,23 @@ if (TOUCH) { $('touch').style.display = 'flex';
   $('tFire').onclick = () => fire(); $('tScope').onclick = () => toggleScope(); $('tReload').onclick = () => reload(); $('tSwap').onclick = () => switchWeapon();
   $('tScope').addEventListener('touchstart', () => { S.holding = S.scoped; }, {passive: true}); }
 
-function toggleScope() { if (S.state === 'play' && !S.reload) { S.scoped = !S.scoped; sfx.click(0, 1400); } }
+// knife: a slash (alternating sides) or a stab; the hit is checked partway through the swing
+function attack(kind) {
+  if (S.state !== 'play' || anim.kind) return;
+  S.shots++; if (kind === 'slash') kn.dir = -kn.dir; startAnim(kind); sfx.whoosh(kind === 'stab' ? 1400 : 900);
+}
+function meleeHit(kind) {
+  camera.updateMatrixWorld(); camera.getWorldDirection(fwd);
+  ray.set(camera.getWorldPosition(new THREE.Vector3()), fwd); ray.far = 2.5;
+  const h = ray.intersectObjects(dummy.parts, false)[0];
+  if (!h) return;
+  const head = !!h.object.userData.head, pts = (kind === 'stab' ? 5 : 3) * (head ? 2 : 1);
+  S.hits++; S.score += pts; if (head) S.center++;
+  if (kind === 'stab') dummy.vx -= 3.2; else dummy.vz += 3 * kn.dir;
+  sfx.chop(); popText(`${head ? '급소! ' : ''}${kind === 'stab' ? '찌르기' : '베기'}  +${pts}`);
+  const p = h.point.clone(); puff(p, false, .12);
+}
+function toggleScope() { if (S.weapon === 'knife') return attack('stab'); if (S.state === 'play' && !S.reload) { S.scoped = !S.scoped; sfx.click(0, 1400); } }
 function reload() {
   const mag = WPN[S.weapon].mag;
   if (S.state !== 'play' || anim.kind || S.ammo === mag) return;
@@ -527,6 +570,13 @@ function stepAnim(dt) {
     pst.swap = Math.sin(Math.min(1, t / .5) * Math.PI); S.scopeOut = true;
     once('swap', t > .25, () => { WPN[S.weapon].ammo = S.ammo; S.weapon = anim.next; S.ammo = WPN[S.weapon].ammo; showWeapon(S.weapon); buildAmmo(); });
     if (t >= .5) endAnim();
+    return;
+  }
+  if (anim.kind === 'slash' || anim.kind === 'stab') {
+    const T = anim.kind === 'slash' ? .4 : .46, u = t / T, v = u < .38 ? ss(0, .38, u) : 1 - ss(.45, 1, u);
+    kn.swing = anim.kind === 'slash' ? v : 0; kn.stab = anim.kind === 'stab' ? v : 0;
+    once('hit', u > .3, () => meleeHit(anim.kind)); S.punch = Math.max(S.punch, v * .25);
+    if (u >= 1) endAnim();
     return;
   }
   if (anim.kind === 'pshot') {                        // pistol: slide snaps back, throws the case, returns (or locks open when empty)
@@ -578,6 +628,7 @@ function stepAnim(dt) {
 const fwd = new THREE.Vector3(), up = new THREE.Vector3();
 function fire() {
   if (S.state !== 'play') return;
+  if (S.weapon === 'knife') return attack('slash');
   if (anim.kind === 'reload') {   // pulling the trigger while loading: finish this round, close the bolt
     const i = Math.floor((anim.t - T_OPEN) / ST.rnd); if (i >= 0 && i + 1 < anim.n) anim.n = i + 1; return; }
   if (anim.kind) return;
@@ -681,11 +732,12 @@ function hud() {
   $('time').textContent = Math.ceil(S.time);
   $('wind').textContent = `바람 ${S.wind < -.05 ? '← ' : S.wind > .05 ? '→ ' : ''}${Math.abs(S.wind).toFixed(1)} m/s`;
   const MAG = WPN[S.weapon].mag, isP = S.weapon === 'pistol';
-  $('wpn').textContent = isP ? '권총 · 1번: 저격총' : '저격총 · 2번: 권총';
-  $('mag').textContent = `탄창 ${S.ammo} / ${MAG}`;
+  const isK = S.weapon === 'knife';
+  $('wpn').textContent = ['rifle', 'pistol', 'knife'].map((k, i) => (k === S.weapon ? '▶ ' : '') + (i + 1) + ' ' + WPN[k].name).join('   ');
+  $('mag').textContent = isK ? '탄약 없음' : `탄창 ${S.ammo} / ${MAG}`;
   ammoEls.forEach((el, i) => el.classList.toggle('off', i >= S.ammo));
   $('status').textContent = anim.kind === 'swap' ? '무기 교체 중…' : S.reload ? (isP ? '탄창 교체 중…' : `한 발씩 장전 중… ${S.ammo} / ${MAG}`) : S.cycle > 0 && !isP ? '볼트 조작 중…'
-    : S.ammo === 0 ? 'R 키로 재장전' : S.aim ? (S.tired ? '숨이 가쁨…' : 'Shift: 숨 참기') : isP ? '우클릭: 조준' : '우클릭: 스코프';
+    : isK ? '좌클릭: 베기 · 우클릭: 찌르기' : S.ammo === 0 ? 'R 키로 재장전' : S.aim ? (S.tired ? '숨이 가쁨…' : 'Shift: 숨 참기') : isP ? '우클릭: 조준' : '우클릭: 스코프';
   $('breath').style.display = S.aim ? 'block' : 'none'; $('breath').firstChild.style.width = (S.breath / 4 * 100) + '%';
   $('cross').style.display = S.aim || anim.kind || S.state !== 'play' ? 'none' : 'block';
 }
@@ -733,7 +785,7 @@ renderer.setAnimationLoop(() => {
     const ax = pistolMeta.magAxis, drop = pst.mag * .26; magGrp.position.set(ax[0] * drop, ax[1] * drop, 0); magGrp.visible = pst.mag < .98;
   }
   const P = o => camera.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
-  const armsOn = S.shown === 'rifle' ? rifle.visible && !!A.grip : pistol.visible && !!PA.grip;
+  const armsOn = S.shown === 'rifle' ? rifle.visible && !!A.grip : S.shown === 'pistol' ? pistol.visible && !!PA.grip : knifeReady;
   armR.root.visible = armL.root.visible = armsOn;
   if (armsOn) camera.updateMatrixWorld(true);
   if (armsOn && S.shown === 'rifle') {
@@ -744,6 +796,14 @@ renderer.setAnimationLoop(() => {
     const palm = V3(0, 0, 0).addScaledVector(PALM.grip, wG).addScaledVector(PALM.knob, wK).addScaledVector(PALM.pinch, wP).normalize();
     armR.pose({grip: wG, knob: wK, pinch: wP}); armR.place(tgt, ELBOW_R, palm);
     armL.pose({support: 1}); armL.place(P(A.fore).add(V3(-.012, -.045, .01)), ELBOW_L, PALM.support, .045);
+  } else if (armsOn && S.shown === 'knife') {        // knife in the right fist; the arm itself does the slash / stab
+    const sw = kn.swing, st = kn.stab, d = kn.dir, dip = pst.swap * .4;
+    const tgt = V3(.2 - sw * .3 * d - (d < 0 ? sw * .12 : 0) - st * .14, -.2 + sw * .05 + st * .1 - dip + Math.sin(S.t * 1.7) * .003, -.42 - sw * .14 - st * .3);
+    const elbow = V3(.34 - sw * .1 * d, -.44 - dip, .06 - st * .1);
+    const palm = V3(-1, 0, .1).lerp(V3(-.25 * d, -1, 0), sw).normalize();
+    armR.pose({pistolL: 1}); armR.place(tgt, elbow, palm, .05);
+    knifeTilt.rotation.z = .5 + st * .95 + sw * .25;
+    armL.root.visible = false;
   } else if (armsOn) {                               // two-handed pistol hold; the left hand does the magazine change
     armR.pose({pistolR: 1}); armR.place(P(PA.grip).add(V3(.016, -.012, 0)), ELBOW_PR, V3(-1, .05, .1), .034);
     const ax = pistolMeta.magAxis, well = P(PA.magwell).add(V3(0, -.03 - pst.mag * .2, .02));
@@ -754,6 +814,8 @@ renderer.setAnimationLoop(() => {
     c.rotation.x += u.w.x * dt; c.rotation.y += u.w.y * dt; c.rotation.z += u.w.z * dt; if (u.t > 1.6 || c.position.y < 0) { scene.remove(c); casings.splice(i, 1); } }
   flash.intensity *= Math.exp(-dt * 40);
   stepBullets(dt);
+  dummy.vx += (-40 * dummy.ax - 3 * dummy.vx) * dt; dummy.ax += dummy.vx * dt; dummy.vz += (-40 * dummy.az - 3 * dummy.vz) * dt; dummy.az += dummy.vz * dt;
+  dummy.body.rotation.set(dummy.ax * .5, 0, dummy.az * .5);
   for (const t of targets) {
     t.vel += (-26 * t.ang - 1.6 * t.vel) * dt; t.ang += t.vel * dt; t.hinge.rotation.x = t.ang * .7;
     if (t.move) t.grp.position.x = t.x0 + Math.sin(S.t * .55) * t.move;
