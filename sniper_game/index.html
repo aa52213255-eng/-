@@ -667,9 +667,11 @@ function stepAnim(dt) {
   if (kn.stop > 0) { kn.stop -= dt; return; }       // hit-stop: the whole swing freezes for a beat on impact
   const t = anim.t += dt;
   if (anim.kind === 'swap') {                         // lower the gun, change it out of view, raise the other
-    pst.swap = Math.sin(Math.min(1, t / .5) * Math.PI); S.scopeOut = true;
-    once('swap', t > .25, () => { WPN[S.weapon].ammo = S.ammo; S.weapon = anim.next; S.ammo = WPN[S.weapon].ammo; showWeapon(S.weapon); buildAmmo(); });
-    if (t >= .5) endAnim();
+    // a swap that involves the pistol is quick (about 0.22 s, the gun snaps up from the lower right); others keep the slower 0.5 s
+    const T = (anim.next === 'pistol' || S.weapon === 'pistol') ? .22 : .5;
+    pst.swap = Math.sin(Math.min(1, t / T) * Math.PI); S.scopeOut = true;
+    once('swap', t > T / 2, () => { WPN[S.weapon].ammo = S.ammo; S.weapon = anim.next; S.ammo = WPN[S.weapon].ammo; showWeapon(S.weapon); buildAmmo(); });
+    if (t >= T) endAnim();
     return;
   }
   if (anim.kind === 'slash' || anim.kind === 'stab') {
@@ -944,7 +946,7 @@ renderer.setAnimationLoop(() => {
     // hip: close in, right of centre, turned so the back of the slide and its right flank face the eye (like a held-out service pistol)
     // reload: the gun comes up and is laid over so its left side faces the eye (muzzle up-left, grip to the left); pst.rack brings it back upright for the slide pull
     const tl2 = pst.tilt, sw2 = pst.swap;
-    pistol.position.set(HIP.x * (1 - a) + tl2 * .03 + sw2 * .12, HIP.y * (1 - a) + (-sr[1] - .0015) * a + bob - sw2 * .42 + tl2 * .1 + pst.bump * .014, HIP.z * (1 - a) + (-.46 + sr[0]) * a + kick * .9 + tl2 * .12);
+    pistol.position.set(HIP.x * (1 - a) + tl2 * .03 + sw2 * .22, HIP.y * (1 - a) + (-sr[1] - .0015) * a + bob - sw2 * .42 + tl2 * .1 + pst.bump * .014, HIP.z * (1 - a) + (-.46 + sr[0]) * a + kick * .9 + tl2 * .12);
     pistol.rotation.set(HIP.rx * (1 - a) + kick * 3.4 - sw2 * .8 + tl2 * .95 + pst.bump * .05, HIP.ry * (1 - a) + tl2 * .12, HIP.rz * (1 - a) - tl2 * 1.28);
     slideGrp.position.x = -pst.slide * pistolMeta.slideTravel;
     const ax = pistolMeta.magAxis, drop = pst.mag * .26, mw = pistolMeta.magwell, ca = Math.cos(pst.spin), sa = Math.sin(pst.spin);
