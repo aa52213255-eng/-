@@ -205,9 +205,10 @@ export function makeArm(side, parent) {
     // close the hand on an object. sdf(worldPoint) -> signed distance (m).
     // wrap[i]: finger i closes until it touches; otherwise it keeps its pose but backs off if it would go in.
     // The palm is first slid along its normal so it rests on the surface.
-    conform(sdf, wrap = [true, true, true, true], weight = 1, slide = true, fingerDir = null) {
+    conform(sdf, wrap = [true, true, true, true], weight = 1, slide = true, fingerDir = null, fingersOnly = false) {
       if (weight <= 0) return;
       root.updateMatrixWorld(true);
+      if (!fingersOnly) {
       // turn the palm flat onto the surface: palm normal = -surface normal, fingers keep their heading
       const pc = new THREE.Vector3(), n = new THREE.Vector3(), e = .0015, pq = new THREE.Quaternion();
       const settle = () => {
@@ -248,6 +249,7 @@ export function makeArm(side, parent) {
         root.position.copy(start).addScaledVector(yAxis, best * weight); root.updateMatrixWorld(true);
         settle();
       }
+      }
       M.copy(root.matrixWorld);
       const LO = [.08, .08, .05], HI = [1.75, 1.95, 1.45], STEP = .05;
       joints.forEach((chain, i) => {
@@ -285,6 +287,8 @@ export function makeArm(side, parent) {
       tj.forEach((j, k) => { j.rotation.x += (cap.t[k] - j.rotation.x) * w; });
       if (elbow) elbowAt.copy(elbow); aimFore();
     },
+    // finger and thumb angles only (for an object the hand itself carries)
+    fingers(cap) { joints.forEach((c, i) => c.forEach((j, k) => { j.rotation.x = cap.f[i][k][0]; j.rotation.z = cap.f[i][k][1]; })); tBase.rotation.set(...cap.tb); tj.forEach((j, k) => { j.rotation.x = cap.t[k]; }); },
     bend(i, add) { joints[i].forEach((j, k) => { j.rotation.x += add[k]; }); },   // extra curl on one finger (trigger pull)
     // worst penetration (m, negative = inside) of fingers, thumb and palm, for checks
     clearance(sdf, detail) {

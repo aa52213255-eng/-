@@ -92,7 +92,7 @@ button:disabled{opacity:.55;cursor:wait}button:focus-visible{outline:3px solid #
         <b>Shift</b><span>숨 참기 (흔들림 감소, 최대 4초)</span>
         <b>R</b><span>재장전 (저격총은 한 발씩, 발사 버튼으로 중단)</span>
         <b>1 · 2 · 3 · Q</b><span>저격총 / 권총 / 칼 교체</span>
-        <b>칼</b><span>좌클릭 베기 · 우클릭 찌르기 (왼쪽 앞 허수아비)</span>
+        <b>칼</b><span>좌클릭 연속 베기(4단) · 우클릭 강공격 · F 자세히 보기 (왼쪽 앞 허수아비)</span>
       </div>
     </div>
     <div id="loadoutHome">
@@ -359,7 +359,7 @@ const anchor = (pt, parent, dy = 0) => { const o = new THREE.Object3D(); o.posit
     if (kn) {                                       // knife lives in the right fist: blade out of the thumb side
       const inner = new THREE.Group(); inner.rotation.x = Math.PI; inner.position.x = -kn.meta.grip[0];
       for (const mesh of kn.meshes) inner.add(mesh);
-      knifeTilt.add(inner); knifeTilt.position.set(0, .068, .026); knifeTilt.visible = false; armR.root.add(knifeTilt); knifeReady = true;
+      knifeTilt.add(inner); knifeInner = inner; knifeTilt.position.set(0, .068, .026); knifeTilt.visible = false; armR.root.add(knifeTilt); knifeReady = true;
     }
     applyLoadout(); ready();
   } catch (e) { console.error(e); $('go').textContent = '총 모델 없이 시작'; ready(); }
@@ -448,7 +448,50 @@ const S = {state: 'menu', time: ROUND, score: 0, shots: 0, hits: 0, center: 0, l
   yaw: 0, pitch: 0, recoil: 0, wind: 0, windBase: 0, t: 0, scopeOut: false, aim: false, punch: 0};
 const anim = {kind: null, t: 0, n: 0, loaded: 0, done: new Set(), pose: 0, rpose: 0};
 const bolt = {lift: 0, slide: 0}, hand = {K: 0, P: 0, L: 0, push: 0};
-const knifeTilt = new THREE.Group(); let knifeReady = false;
+const knifeTilt = new THREE.Group(); let knifeReady = false, knifeInner = null;
+// knife handle, guard and blade as rounded boxes (knife model space, metres): the fingers close on these once
+const knInv = new THREE.Matrix4(), knp = new THREE.Vector3();
+function rbox(p, x0, x1, y0, y1, hz, r) {
+  const qx = Math.abs(p.x - (x0 + x1) / 2) - (x1 - x0) / 2 + r, qy = Math.abs(p.y - (y0 + y1) / 2) - (y1 - y0) / 2 + r, qz = Math.abs(p.z) - hz + r;
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - r;
+}
+function knifeSdf(p) {
+  knp.copy(p).applyMatrix4(knInv);
+  return Math.min(rbox(knp, -.136, -.012, -.0175, .0155, .0115, .007), rbox(knp, -.013, .0075, -.034, .0198, .008, .003), rbox(knp, 0, .176, -.0186, .017, .0024, .001));
+}
+// ---- knife moves as keyframed poses (camera space): hand target p, elbow e, palm normal n, knife roll k, left hand L / Ln / Lw
+const KI = {p: [.2, -.21, -.42], e: [.34, -.45, .06], n: [-1, 0, .1], k: 1.05, L: [-.2, -.31, -.44], Ln: [1, .35, .25], Lw: 1};
+const KP = o => Object.assign({}, KI, o), TAU = Math.PI * 2;
+const KSEQ = {
+  // left-click combo, each click within the window chains the next
+  c0: {T: .5, hit: .17, kind: 'slash', dir: 1, trail: .55, keys: [[0, KI], [.1, KP({p: [.33, .02, -.36], e: [.45, -.3, .1], n: [-.6, .6, .2], k: 1.0})],
+      [.2, KP({p: [-.2, -.33, -.56], e: [.15, -.55, -.05], n: [-.2, -.9, .2], k: .25})], [.28, KP({p: [-.2, -.33, -.56], e: [.15, -.55, -.05], n: [-.2, -.9, .2], k: .25})], [.5, KI]]},
+  c1: {T: .52, hit: .18, kind: 'slash', dir: -1, trail: -.55, keys: [[0, KI], [.1, KP({p: [-.1, -.33, -.4], e: [.2, -.55, .05], n: [.5, -.6, .3], k: .1})],
+      [.22, KP({p: [.36, .03, -.52], e: [.45, -.3, 0], n: [.4, .6, -.5], k: .9})], [.3, KP({p: [.36, .03, -.52], e: [.45, -.3, 0], n: [.4, .6, -.5], k: .9})], [.52, KI]]},
+  c2: {T: .52, hit: .17, kind: 'slash', dir: 1, trail: .05, keys: [[0, KI], [.1, KP({p: [.38, -.1, -.34], e: [.5, -.4, .08], n: [-.2, -1, .1], k: .15})],
+      [.22, KP({p: [-.26, -.1, -.56], e: [.1, -.45, -.05], n: [-.1, -1, .1], k: .15})], [.3, KP({p: [-.26, -.1, -.56], e: [.1, -.45, -.05], n: [-.1, -1, .1], k: .15})], [.52, KI]]},
+  c3: {T: .78, hit: .31, kind: 'stab', dir: 1, keys: [[0, KI], [.2, KP({p: [.12, 0, -.34], e: [.35, -.35, .1], n: [-.8, .1, .3], k: .55 + Math.PI})],
+      [.34, KP({p: [0, -.18, -.64], e: [.2, -.45, -.15], n: [-.6, -.6, .2], k: .55 + Math.PI})], [.46, KP({p: [0, -.18, -.64], e: [.2, -.45, -.15], n: [-.6, -.6, .2], k: .55 + Math.PI})], [.78, KP({k: .55 + TAU})]]},
+  // right click: big overhead wind-up, plunge forward
+  heavy: {T: .95, hit: .4, kind: 'heavy', dir: 1, keys: [[0, KI], [.3, KP({p: [.27, .13, -.28], e: [.48, -.15, .12], n: [-.7, .3, .4], k: 1.6})],
+      [.42, KP({p: [.02, -.13, -.7], e: [.18, -.42, -.2], n: [-.5, -.5, .4], k: 1.4})], [.56, KP({p: [.02, -.13, -.7], e: [.18, -.42, -.2], n: [-.5, -.5, .4], k: 1.4})], [.95, KI]]},
+  // draw: the hand comes up from the lower right while the knife spins twice through the fingers
+  kdraw: {T: .7, keys: [[0, KP({p: [.3, -.5, -.35], e: [.4, -.8, .1], k: .55 - 2 * TAU, Lw: 0, L: [-.3, -.6, -.35]})], [.5, KP({k: .15})], [.7, KI]]},
+  // inspect: bring it in, show one flat, turn it over, lay it flat, spin it once and settle
+  inspect: {T: 5, keys: [[0, KI], [.5, KP({p: [.04, -.12, -.31], e: [.3, -.5, .05], n: [-.4, .1, .9], k: 1.35, Lw: 0})], [1.4, KP({p: [.04, -.12, -.31], e: [.3, -.5, .05], n: [-.4, .1, .9], k: 1.45, Lw: 0})],
+      [1.9, KP({p: [.05, -.1, -.32], e: [.3, -.5, .05], n: [-.9, .1, -.4], k: 1.35, Lw: 0})], [2.6, KP({p: [.05, -.1, -.32], e: [.3, -.5, .05], n: [-.9, .1, -.4], k: 1.45, Lw: 0})],
+      [3.1, KP({p: [.02, -.13, -.33], e: [.3, -.5, .05], n: [-.3, -.1, .95], k: -.05, Lw: 0})], [3.7, KP({p: [.02, -.13, -.33], e: [.3, -.5, .05], n: [-.3, -.1, .95], k: -.05, Lw: 0})],
+      [4.3, KP({p: [.1, -.15, -.36], k: .55 - TAU, Lw: .3})], [5, KI]]},
+};
+function kSample(name, t, from) {
+  const seq = KSEQ[name], ks = seq.keys; let i = 0;
+  while (i < ks.length - 2 && t > ks[i + 1][0]) i++;
+  const [t0, a0] = i === 0 && from ? [ks[0][0], from] : ks[i], [t1, b] = ks[i + 1], u = ss(t0, t1, t);
+  const L = (x, y) => x.map((v, j) => v + (y[j] - v) * u), o = {};
+  for (const key in KI) o[key] = Array.isArray(KI[key]) ? L(a0[key], b[key]) : a0[key] + (b[key] - a0[key]) * u;
+  return o;
+}
+let kCur = KI;   // the knife pose drawn last frame (a chained strike starts from it)
 // pistol surface as a distance field (pistol_sdf.json): side-profile distance + half width, rounded edges.
 // The hands use it to close onto the grip without going into it.
 const GRIP = {};   // grips solved once per gun and hand, then reused every frame (pR pistol, rR / rL rifle)
@@ -605,6 +648,7 @@ addEventListener('wheel', e => { if (S.scoped && S.weapon === 'rifle') S.zoom = 
 addEventListener('keydown', e => {
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') S.holding = true;
   if (e.code === 'KeyR') reload();
+  if (e.code === 'KeyF') inspectKnife();
   if (e.code === 'Digit1') switchWeapon('rifle'); if (e.code === 'Digit2') switchWeapon('pistol'); if (e.code === 'Digit3') switchWeapon('knife'); if (e.code === 'KeyQ') switchWeapon();
   if (S.state === 'play' && ['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) { e.preventDefault(); MV.keys[e.code] = true; }
   if (e.code === 'Space' && S.state === 'play') { e.preventDefault(); if (MV.y === 0) MV.vy = 4.2; }
@@ -621,28 +665,38 @@ if (TOUCH) { $('touch').style.display = 'flex';
   $('tScope').addEventListener('touchstart', () => { S.holding = S.scoped; }, {passive: true}); }
 
 // knife: a slash (alternating sides) or a stab; the hit is checked partway through the swing
-function attack(kind) {
-  if (S.state !== 'play' || anim.kind) return;
-  S.shots++; if (kind === 'slash') kn.dir = -kn.dir; kn.hit = false; startAnim(kind);
-  // lunge: a short step in, or a dash to the dummy when it is in front within reach of a lunge
+function lungeSetup() {   // a short step in, or a dash to the dummy when it is in front within reach of a lunge
   camera.updateMatrixWorld(); camera.getWorldDirection(fwd);
   ray.set(camera.getWorldPosition(new THREE.Vector3()), fwd); ray.far = 4.2;
   const h = ray.intersectObjects(dummy.parts, false)[0], hl = Math.hypot(fwd.x, fwd.z) || 1;
   const dist = h ? Math.max(0, Math.min(2.4, h.distance - 1.15)) : .22;
   kn.fx = MV.x; kn.fz = MV.z; kn.lx = fwd.x / hl * dist; kn.lz = fwd.z / hl * dist;
-  sfx.whoosh(kind === 'stab' ? 1500 : 1000);
 }
+function startStrike(name) {
+  const from = anim.kind ? kCur : null; startAnim('knife'); anim.seq = name; anim.from = from; anim.queue = false; kn.hit = false;
+  S.shots++; kn.dir = KSEQ[name].dir; lungeSetup(); sfx.whoosh(name === 'heavy' || name === 'c3' ? 1500 : 1000);
+}
+// left click chains a 4-hit combo (a click while a strike is playing queues the next); right click is the heavy attack
+function attack(kind) {
+  if (S.state !== 'play') return;
+  if (anim.kind === 'knife' && kind === 'slash' && anim.seq !== 'kdraw' && anim.seq !== 'heavy' && anim.seq !== 'inspect') { if (anim.t > .1) anim.queue = true; return; }
+  if (anim.kind && !(anim.kind === 'knife' && anim.seq === 'inspect')) return;
+  if (kind === 'heavy') return startStrike('heavy');
+  const n = S.t - (S.knLast || -9) < .45 && (S.knCombo ?? 3) < 3 ? S.knCombo + 1 : 0;
+  startStrike('c' + n);
+}
+function inspectKnife() { if (S.state === 'play' && S.weapon === 'knife' && !anim.kind) { startAnim('knife'); anim.seq = 'inspect'; anim.from = null; anim.queue = false; } }
 function meleeHit(kind) {
   camera.updateMatrixWorld(); camera.getWorldDirection(fwd);
   ray.set(camera.getWorldPosition(new THREE.Vector3()), fwd); ray.far = 2.5;
   const h = ray.intersectObjects(dummy.parts, false)[0];
   if (!h) return;
-  const head = !!h.object.userData.head, pts = (kind === 'stab' ? 5 : 3) * (head ? 2 : 1), d = kn.dir;
+  const head = !!h.object.userData.head, pts = ({slash: 3, stab: 5, heavy: 7}[kind] || 3) * (head ? 2 : 1), d = kn.dir;
   S.hits++; S.score += pts; if (head) S.center++; kn.hit = true;
   hitMarker(head);
   // impact: freeze for a beat, jolt the camera, knock the dummy hard, throw straw, leave a cut
-  kn.stop = kind === 'stab' ? .09 : .065; kn.shake = 1; kn.kr += .05 * d; kn.kp += kind === 'stab' ? .03 : -.02; kn.fov = kind === 'stab' ? -7 : -3;
-  if (kind === 'stab') dummy.vx -= 7; else { dummy.vz += 6.5 * d; dummy.vx -= 2; }
+  kn.stop = kind === 'heavy' ? .12 : kind === 'stab' ? .09 : .065; kn.shake = 1; kn.kr += .05 * d; kn.kp += kind === 'stab' ? .03 : -.02; kn.fov = kind === 'stab' ? -7 : -3;
+  if (kind !== 'slash') dummy.vx -= kind === 'heavy' ? 9 : 7; else { dummy.vz += 6.5 * d; dummy.vx -= 2; }
   const n = h.face.normal.clone().transformDirection(h.object.matrixWorld), p = h.point.clone();
   for (let i = 0; i < 12; i++) {
     const b = new THREE.Mesh(strawGeo, strawMat); b.position.copy(p); b.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
@@ -653,9 +707,9 @@ function meleeHit(kind) {
   cut.position.copy(h.object.worldToLocal(p.clone().addScaledVector(n, .004))); h.object.add(cut); cut.lookAt(p.clone().addScaledVector(n, 1)); cut.rotateZ(kind === 'stab' ? .78 : -.35 * d + (Math.random() - .5) * .3);
   cuts.push(cut); if (cuts.length > 14) { const old = cuts.shift(); old.parent && old.parent.remove(old); }
   puff(p, false, .16); puff(p.clone().addScaledVector(n, .1), false, .1);
-  sfx.chop(kind === 'stab'); popText(`${head ? '급소! ' : ''}${kind === 'stab' ? '찌르기' : '베기'}  +${pts}`);
+  sfx.chop(kind !== 'slash'); popText(`${head ? '급소! ' : ''}${{slash: '베기', stab: '찌르기', heavy: '강공격'}[kind]}  +${pts}`);
 }
-function toggleScope() { if (S.weapon === 'knife') return attack('stab'); if (S.state === 'play' && !S.reload) { S.scoped = !S.scoped; sfx.click(0, 1400); } }
+function toggleScope() { if (S.weapon === 'knife') return attack('heavy'); if (S.state === 'play' && !S.reload) { S.scoped = !S.scoped; sfx.click(0, 1400); } }
 function reload() {
   const mag = WPN[S.weapon].mag;
   if (S.state !== 'play' || S.ammo === mag) return;
@@ -674,20 +728,22 @@ function stepAnim(dt) {
     const T = (anim.next === 'pistol' || S.weapon === 'pistol') ? .22 : .5;
     pst.swap = Math.sin(Math.min(1, t / T) * Math.PI); S.scopeOut = true;
     once('swap', t > T / 2, () => { WPN[S.weapon].ammo = S.ammo; S.weapon = anim.next; S.ammo = WPN[S.weapon].ammo; showWeapon(S.weapon); buildAmmo(); });
-    if (t >= T) endAnim();
+    if (t >= T) { endAnim(); if (S.weapon === 'knife' && knifeReady) { startAnim('knife'); anim.seq = 'kdraw'; anim.from = null; anim.queue = false; } }
     return;
   }
-  if (anim.kind === 'slash' || anim.kind === 'stab') {
-    // quick-melee: short wind-up, a fast strike with a lunge, a held follow-through, then recover
-    const stab = anim.kind === 'stab', T = stab ? .62 : .56, u = t / T, d = kn.dir;
-    const v = ss(.16, .3, u) * (1 - ss(.62, 1, u)); kn.wind = ss(0, .14, u) * (1 - ss(.16, .27, u));
-    kn.swing = stab ? 0 : v; kn.stab = stab ? v : 0;
-    const lg = ss(.1, .3, u); MV.x = kn.fx + kn.lx * lg; MV.z = kn.fz + kn.lz * lg;
-    once('go', u > .16, () => { kn.fov = stab ? 5 : 8; kn.kr += stab ? 0 : -.11 * d; kn.ky += stab ? 0 : .05 * d; kn.kp += stab ? .015 : -.025;
-      if (!stab) { kn.trail = 1; trail.rotation.set(-.75, 0, .3 * d); } });
-    once('hit', u > .27, () => meleeHit(anim.kind));
-    if (stab && kn.hit) kn.kr += Math.sin(t * 60) * .0015;      // blade twist while it is buried
-    if (u >= 1) endAnim();
+  if (anim.kind === 'knife') {
+    const Q = KSEQ[anim.seq], u = t / Q.T, d = kn.dir;
+    if (Q.hit !== undefined) {
+      const lg = ss(.08, .3, u); MV.x = kn.fx + kn.lx * lg; MV.z = kn.fz + kn.lz * lg;
+      const st = Q.keys[1][0];                         // the strike starts when the wind-up key is reached
+      once('go', t > st, () => { kn.fov = Q.kind === 'slash' ? 6 : 4; kn.kr += Q.kind === 'slash' ? -.09 * d : 0; kn.ky += Q.kind === 'slash' ? .045 * d : 0; kn.kp += Q.kind === 'slash' ? -.02 : .02;
+        if (Q.trail !== undefined) { kn.trail = 1; trail.rotation.set(-.75, 0, Q.trail); } });
+      once('hit', t > Q.hit, () => meleeHit(Q.kind));
+      if (Q.kind !== 'slash' && kn.hit) kn.kr += Math.sin(t * 60) * .0012;   // blade twist while it is buried
+      if (anim.queue && t > Q.hit + .06 && anim.seq[0] === 'c') {   // chained click: go straight into the next hit from where the hand is
+        const n = (+anim.seq[1] + 1) % 4; S.knCombo = +anim.seq[1]; S.knLast = S.t; startStrike('c' + n); return; }
+    }
+    if (t >= Q.T) { if (anim.seq[0] === 'c') { S.knCombo = +anim.seq[1]; S.knLast = S.t; } endAnim(); }
     return;
   }
   if (anim.kind === 'magswap') {                      // rifle with a box magazine: pull the old one, seat a fresh one, work the bolt if it ran dry
@@ -885,7 +941,7 @@ function hud() {
   $('mag').textContent = isK ? '탄약 없음' : `탄창 ${S.ammo} / ${MAG}`;
   ammoEls.forEach((el, i) => el.classList.toggle('off', i >= S.ammo));
   $('status').textContent = anim.kind === 'swap' ? '무기 교체 중…' : S.reload ? (isP || anim.kind === 'magswap' ? '탄창 교체 중…' : `한 발씩 장전 중… ${S.ammo} / ${MAG}`) : S.cycle > 0 && !isP ? '볼트 조작 중…'
-    : isK ? '좌클릭: 베기 · 우클릭: 찌르기' : S.ammo === 0 ? 'R 키로 재장전' : S.aim ? (S.tired ? '숨이 가쁨…' : 'Shift: 숨 참기') : isP ? '우클릭: 조준' : '우클릭: 스코프';
+    : isK ? '좌클릭: 연속 베기 · 우클릭: 강공격 · F: 자세히 보기' : S.ammo === 0 ? 'R 키로 재장전' : S.aim ? (S.tired ? '숨이 가쁨…' : 'Shift: 숨 참기') : isP ? '우클릭: 조준' : '우클릭: 스코프';
   $('breath').style.display = S.aim ? 'block' : 'none'; $('breath').firstChild.style.width = (S.breath / 4 * 100) + '%';
   $('cross').style.display = S.aim || anim.kind || S.state !== 'play' ? 'none' : 'block';
 }
@@ -984,15 +1040,17 @@ renderer.setAnimationLoop(() => {
         armL.conform(rifleSdf, [true, true, true, true], 1, true, new THREE.Vector3(0, 0, 1).transformDirection(rifleModel.matrixWorld)); GRIP.rL = armL.capture(rifleModel); }
       if (GRIP.rL) armL.follow(rifleModel, GRIP.rL, wl * wl * (3 - 2 * wl));
     }
-  } else if (armsOn && S.shown === 'knife') {        // knife in the right fist; the arm itself does the slash / stab
-    const sw = kn.swing, st = kn.stab, d = kn.dir, dip = pst.swap * .4;
-    const wd = kn.wind;
-    const tgt = V3(.2 + wd * (.2 * d + .04) - sw * .56 * d - st * .2, -.2 + wd * (.13 - st * 0) - sw * .15 + st * .13 - dip + Math.sin(S.t * 1.7) * .003, -.42 + wd * .16 - sw * .26 - st * .5);
-    const elbow = V3(.34 + wd * .12 * d - sw * .2 * d - st * .1, -.44 - dip - sw * .05 + st * .08, .06 + wd * .1 - st * .22);
-    const palm = V3(-1, 0, .1).lerp(V3(-.3 * d, -1, 0), Math.min(1, sw * 1.3 + wd * .4)).normalize();
-    armR.pose({pistolL: 1}); armR.place(tgt, elbow, palm, .05);
-    knifeTilt.rotation.z = .5 + st * 1.0 + sw * .7 - wd * .5;
-    armL.root.visible = false;
+  } else if (armsOn && S.shown === 'knife') {        // knife: keyframed hand, fingers closed on the handle once
+    const K = kCur = anim.kind === 'knife' ? kSample(anim.seq, anim.t, anim.from) : KI, dip = pst.swap * .4, bob = Math.sin(S.t * 1.7) * .003;
+    armR.pose({pistolL: 1}); armR.place(V3(K.p[0], K.p[1] - dip + bob, K.p[2]), V3(...K.e), V3(...K.n).normalize(), .05);
+    knifeTilt.rotation.z = K.k;
+    if (knifeInner && !GRIP.k) {                       // close the fingers round the handle (the knife is carried by the hand, so this is done once)
+      armR.root.updateMatrixWorld(true); knInv.copy(knifeInner.matrixWorld).invert();
+      armR.conform(knifeSdf, [true, true, true, true], 1, false, null, true); GRIP.k = armR.capture(armR.root);
+    }
+    if (GRIP.k) armR.fingers(GRIP.k);
+    armL.root.visible = K.Lw > .05;
+    if (armL.root.visible) { armL.pose({relax: 1}); armL.place(V3(K.L[0], K.L[1] - dip + bob - (1 - K.Lw) * .3, K.L[2]), V3(-.42, -.7, .05), V3(...K.Ln).normalize(), .05); }
   } else if (armsOn) {                               // one-handed pistol hold; the left hand only appears to change the magazine or work the slide
     // firing hand: web high under the beavertail, knuckles at the front strap; the finger goes onto the trigger when aiming or firing
     const trg = Math.min(1, S.aimBlend + (anim.kind === 'pshot' ? 1 : 0)), a = S.aimBlend;
