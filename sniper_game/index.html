@@ -96,7 +96,7 @@ button:disabled{opacity:.55;cursor:wait}button:focus-visible{outline:3px solid #
       </div>
     </div>
     <div id="loadoutHome">
-      <div id="loadout"><h2>저격총 장비</h2><div id="slots"></div><ul id="fx"></ul></div>
+      <div id="loadout"><h2>장비</h2><div id="slots"></div><ul id="fx"></ul></div>
     </div>
   </div>
   <button id="go" disabled style="margin-top:14px">총 불러오는 중…</button>
@@ -349,6 +349,10 @@ const anchor = (pt, parent, dy = 0) => { const o = new THREE.Object3D(); o.posit
       slideGrp = new THREE.Group(); magGrp = new THREE.Group(); pm.add(slideGrp, magGrp);
       for (const mesh of ps.meshes) (mesh.name === 'Slide' ? slideGrp : mesh.name === 'Magazine' ? magGrp : pm).add(mesh);
       for (const k of ['muzzle', 'port', 'grip', 'support', 'magwell']) PA[k] = anchor(ps.meta[k], pm);
+      PA.magHold = anchor(ps.meta.magwell, magGrp);   // where the left hand holds a magazine; moves with it
+      { const ax = ps.meta.magAxis, mw = ps.meta.magwell;   // extended magazine: a long stick below the base plate (shown by the loadout)
+        extMag = new THREE.Mesh(new THREE.BoxGeometry(.03, .1, .019), await material('pblack')); extMag.frustumCulled = false;
+        extMag.position.set(mw[0] + ax[0] * .052 - .004, mw[1] + ax[1] * .052, 0); extMag.rotation.z = Math.atan2(-ax[0], ax[1]) + Math.PI; extMag.visible = false; magGrp.add(extMag); }
       pistolMeta = ps.meta; pistol.add(pm); pistolModel = pm;
       fetch('pistol_sdf.json').then(r => r.json()).then(d => { SD = d; }).catch(() => {});
     }
@@ -372,6 +376,10 @@ const muzzleFlash = new THREE.Sprite(new THREE.SpriteMaterial({transparent: true
       r.addColorStop(0, 'rgba(255,240,200,1)'); r.addColorStop(1, 'rgba(255,150,40,0)'); g.fillStyle = r; g.beginPath(); g.moveTo(0, -7); g.lineTo(L, 0); g.lineTo(0, 7); g.fill(); }
     const c = g.createRadialGradient(0, 0, 0, 0, 0, 26); c.addColorStop(0, 'rgba(255,255,235,1)'); c.addColorStop(1, 'rgba(255,190,90,0)'); g.fillStyle = c; g.fillRect(-64, -64, 128, 128); })}));
 muzzleFlash.scale.set(.42, .42, 1);
+// pistol: a soft white bloom round the muzzle that lingers a beat after each shot
+const bloom = new THREE.Sprite(new THREE.SpriteMaterial({transparent: true, opacity: 0, depthWrite: false, depthTest: false, fog: false, blending: THREE.AdditiveBlending,
+  map: canvasTex(128, 128, (g) => { const c = g.createRadialGradient(64, 64, 0, 64, 64, 64); c.addColorStop(0, 'rgba(255,255,255,1)'); c.addColorStop(.35, 'rgba(255,250,235,.75)'); c.addColorStop(1, 'rgba(255,240,210,0)'); g.fillStyle = c; g.fillRect(0, 0, 128, 128); })}));
+bloom.visible = false;
 const brassMat = new THREE.MeshStandardMaterial({color: 0xd0a24a, metalness: 1, roughness: .28});
 const copperMat = new THREE.MeshStandardMaterial({color: 0xb5673a, metalness: 1, roughness: .35});
 const casingGeo = new THREE.CylinderGeometry(.006, .006, .05, 10);
@@ -382,13 +390,13 @@ const cartridge = new THREE.Group();
   const b = new THREE.Mesh(new THREE.ConeGeometry(.0055, .024, 10), copperMat); b.position.y = .038;
   cartridge.add(c, b); cartridge.rotation.z = Math.PI / 2; cartridge.position.set(0, 0, 0); cartridge.visible = false; armR.pinch.add(cartridge); }
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
-const ELBOW_R = V3(.55, -.75, .12), ELBOW_L = V3(-.3, -.78, .05), ELBOW_PR = V3(.5, -.62, -.12), ELBOW_PL = V3(-.42, -.66, -.14);
-const HIP = {x: .07, y: -.148, z: -.32, rx: .2, ry: .48, rz: .08};   // pistol hip pose
+const ELBOW_R = V3(.55, -.75, .12), ELBOW_L = V3(-.3, -.78, .05), ELBOW_PR = V3(.46, -.6, .06), ELBOW_PL = V3(-.5, -.62, -.12);
+const HIP = {x: .15, y: -.13, z: -.56, rx: .03, ry: .04, rz: -.03};   // pistol hip pose: one hand, arm out, gun small and square-on
 const PALM = {grip: V3(-1, .15, .1), knob: V3(-.55, .35, -.6), pinch: V3(-.45, -.75, -.3), support: V3(.25, 1, .1)};
 function eject() {
   const port = S.shown === 'pistol' ? PA.port : A.port; if (!port) return;
-  const c = new THREE.Mesh(casingGeo, brassMat); port.getWorldPosition(c.position); if (S.shown === 'pistol') c.scale.setScalar(.45); c.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-  const q = camera.quaternion, v = new THREE.Vector3(2.1 + Math.random() * .6, 1.5 + Math.random() * .5, .5 + Math.random() * .4).applyQuaternion(q);
+  const c = new THREE.Mesh(casingGeo, brassMat); port.getWorldPosition(c.position); const isP = S.shown === 'pistol'; if (isP) c.scale.set(.75, .5, .75); c.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+  const q = camera.quaternion, v = (isP ? new THREE.Vector3(1.5 + Math.random() * .5, 2.9 + Math.random() * .6, -.5 + Math.random() * .3) : new THREE.Vector3(2.1 + Math.random() * .6, 1.5 + Math.random() * .5, .5 + Math.random() * .4)).applyQuaternion(q);
   c.userData = {v, w: new THREE.Vector3(Math.random() * 30 - 15, Math.random() * 30 - 15, 25), t: 0}; scene.add(c); casings.push(c);
   sfx.tink(.55);
 }
@@ -443,7 +451,7 @@ const bolt = {lift: 0, slide: 0}, hand = {K: 0, P: 0, L: 0, push: 0};
 const knifeTilt = new THREE.Group(); let knifeReady = false;
 // pistol surface as a distance field (pistol_sdf.json): side-profile distance + half width, rounded edges.
 // The hands use it to close onto the grip without going into it.
-let SD = null, pistolModel = null; const pmInv = new THREE.Matrix4(), sdp = new THREE.Vector3();
+let extMag = null, SD = null, pistolModel = null; const pmInv = new THREE.Matrix4(), sdp = new THREE.Vector3();
 function bil(a, fu, fv) {
   const i = Math.min(SD.nu - 2, fu | 0), j = Math.min(SD.nv - 2, fv | 0), tu = fu - i, tv = fv - j, n = SD.nv;
   return (a[i * n + j] * (1 - tv) + a[i * n + j + 1] * tv) * (1 - tu) + (a[(i + 1) * n + j] * (1 - tv) + a[(i + 1) * n + j + 1] * tv) * tu;
@@ -527,8 +535,9 @@ const OPTS = {
   mag: ['탄창', {std: ['기본 5발', ''], extended: ['확장 10발', '확장 탄창: 10발. 재장전은 탄창째 교체'], quick: ['퀵 탄창', '퀵 탄창: 5발. 탄창째 교체하고 20% 더 빠름']}],
   stock: ['개머리판', {none: ['없음', ''], cheekpad: ['칙패드', '칙패드: 조준 흔들림 30% 감소']}],
   support: ['받침', {none: ['없음', ''], bipod: ['양각대', '양각대: 조준 흔들림 50% 감소. 스코프 켜는 속도는 절반']}],
+  pmag: ['권총 탄창', {std: ['기본 17발', ''], ext: ['확장 33발', '권총 확장 탄창: 33발']}],
 };
-const LO = {muzzle: 'none', scope: 'std', mag: 'std', stock: 'none', support: 'none'};
+const LO = {muzzle: 'none', scope: 'std', mag: 'std', stock: 'none', support: 'none', pmag: 'std'};
 try { const saved = JSON.parse(localStorage.getItem('sniperLoadout') || '{}'); for (const k in LO) if (OPTS[k][1][saved[k]]) LO[k] = saved[k]; } catch (e) {}
 S.loadout = LO;
 function applyLoadout() {
@@ -538,6 +547,8 @@ function applyLoadout() {
   [ST.zMin, ST.zMax, ST.zStart] = {std: [2.5, 14, 6], long: [1.6, 7, 3.5], reddot: [28, 28, 28]}[LO.scope];
   ST.reticle = LO.scope === 'reddot' ? 'dot' : 'mil'; ST.keepAim = LO.scope === 'reddot';
   WPN.rifle.mag = LO.mag === 'extended' ? 10 : 5; ST.rnd = LO.mag === 'quick' ? .3 : T_RND;
+  WPN.pistol.mag = LO.pmag === 'ext' ? 33 : 17; if (extMag) extMag.visible = LO.pmag === 'ext';
+  if (S.state !== 'play') { WPN.pistol.ammo = WPN.pistol.mag; if (S.weapon === 'pistol') S.ammo = WPN.pistol.mag; }
   ST.sway = (LO.stock === 'cheekpad' ? .7 : 1) * (LO.support === 'bipod' ? .5 : 1); ST.aimSpeed = LO.support === 'bipod' ? 7 : 14;
   S.zoom = ST.zStart;
   const on = new Set(['muzzle_' + LO.muzzle, 'scope_' + LO.scope, 'mag_' + LO.mag, LO.stock === 'cheekpad' ? 'stock_cheekpad' : '', LO.support === 'bipod' ? 'bipod' : '']);
@@ -562,7 +573,7 @@ function applyLoadout() {
 }
 function showWeapon(w) {           // which model is in the hands right now
   S.shown = w; rifle.visible = w === 'rifle'; pistol.visible = w === 'pistol'; knifeTilt.visible = w === 'knife';
-  const mz = (w === 'pistol' ? PA : A).muzzle; if (mz && w !== 'knife') { mz.add(muzzleFlash); muzzleFlash.scale.setScalar(w === 'pistol' ? .24 : .42); }
+  const mz = (w === 'pistol' ? PA : A).muzzle; if (mz && w !== 'knife') { mz.add(muzzleFlash); muzzleFlash.scale.setScalar(w === 'pistol' ? .3 : .42); mz.add(bloom); }
 }
 function switchWeapon(w) {
   if (S.state !== 'play' || anim.kind) return;
@@ -694,21 +705,23 @@ function stepAnim(dt) {
     if (t >= .15) { pst.lock = S.ammo === 0; endAnim(); }
     return;
   }
-  if (anim.kind === 'preload') {                      // pistol: drop the magazine, seat a fresh one, release the slide
-    // PUBG-style: cant the gun up, the old magazine falls free, the left hand brings a fresh one from the belt and slaps it home, slide release when empty
+  if (anim.kind === 'preload') {
+    // one-handed pistol reload: lay the gun over, the magazine drops free, the left hand comes up from the
+    // lower left with a fresh one, seats it and slaps it; when the gun ran dry it then pulls the slide.
     once('init', true, () => { anim.empty = pst.lock; });
-    const E = anim.empty ? 1.75 : 1.5;
-    S.scopeOut = true; S.reload = Math.max(.01, E - t); pst.tilt = ss(0, .22, t) - ss(E - .3, E, t);
-    pst.left = ss(.05, .3, t) - ss(.9, 1, t); pst.well = ss(.68, .9, t) - ss(E - .4, E - .1, t);
-    const g = Math.max(0, t - .26);                   // the catch lets go: a short sticky pop, then it drops under gravity and tumbles
-    pst.spin = t < .62 ? g * 3 : 0;
-    pst.mag = t < .62 ? Math.min(1, .1 * ss(.15, .21, t) + g * g * 9) : 1 - .88 * ss(.7, .98, t) - .12 * ss(1.02, 1.07, t);
-    pst.bump = ss(1.03, 1.07, t) - ss(1.07, 1.22, t) + .5 * (ss(.12, .17, t) - ss(.17, .32, t)) + (anim.empty ? -.7 * (ss(1.36, 1.39, t) - ss(1.39, 1.52, t)) : 0);
-    once('rel', t > .15, () => { sfx.click(0, 2000); sfx.click(.4, 700); }); once('seat', t > 1.05, () => { S.ammo = WPN.pistol.mag; sfx.bolt(1700); });
-    if (anim.empty) {                                 // empty: left hand comes over the slide, pulls it back and lets it snap home
-      
-      
-      once('slide', t > 1.36, () => { pst.lock = false; pst.slide = 0; sfx.slide(2600); });
+    const E = anim.empty ? 2.6 : 2.0, back = anim.empty ? 1.38 : 1.5;
+    S.scopeOut = true; S.reload = Math.max(.01, E - t);
+    pst.tilt = ss(0, .24, t) - (anim.empty ? .72 * ss(1.38, 1.6, t) + .28 * ss(2.2, 2.55, t) : ss(1.5, 1.95, t));
+    const g = Math.max(0, t - .3);                    // catch released: a short pop, then gravity
+    pst.spin = t < .75 ? g * 2.2 : 0;
+    pst.mag = t < .75 ? Math.min(1, .12 * ss(.2, .27, t) + g * g * 7) : 1 - .86 * ss(.8, 1.08, t) - .14 * ss(1.12, 1.17, t);
+    pst.well = ss(.62, .82, t) - ss(1.22, back, t);
+    pst.bump = ss(1.13, 1.17, t) - ss(1.17, 1.32, t) + .5 * (ss(.18, .23, t) - ss(.23, .38, t)) + (anim.empty ? -.8 * (ss(1.93, 1.96, t) - ss(1.96, 2.12, t)) : 0);
+    once('rel', t > .2, () => { sfx.click(0, 2000); sfx.click(.45, 700); }); once('seat', t > 1.15, () => { S.ammo = WPN.pistol.mag; sfx.bolt(1700); });
+    if (anim.empty) {                                 // empty: the left hand comes over the slide, pulls it back and lets it fly
+      pst.rack = ss(1.45, 1.68, t) - ss(1.98, 2.25, t);
+      pst.slide = t < 1.93 ? 1 + .12 * ss(1.72, 1.9, t) : Math.max(0, 1.12 * (1 - (t - 1.93) / .05));
+      once('pull', t > 1.72, () => sfx.slide(1500)); once('slide', t > 1.93, () => { pst.lock = false; sfx.bolt(3000); });
     }
     if (t >= E) endAnim();
     return;
@@ -764,6 +777,7 @@ function fire() {
   S.recoil += isP ? .05 : (S.aim ? .035 : .06) * ST.recoil; S.punch = isP ? .6 : ST.recoil; flash.intensity = showFlash ? 40 : 3;
   if (showFlash) {
     muzzleFlash.material.opacity = 1; muzzleFlash.material.rotation = Math.random() * 6.28;
+    if (isP) { bloom.material.opacity = 1; bloom.scale.setScalar(.72 + Math.random() * .14); }
     const mz = (isP ? PA : A).muzzle; if (mz) puff(mz.getWorldPosition(new THREE.Vector3()), false, isP ? .05 : .3);
   }
   sfx.shot(isP ? 'pistol' : ST.quiet ? 'quiet' : ST.loud ? 'loud' : '');
@@ -919,14 +933,16 @@ renderer.setAnimationLoop(() => {
     const on = LO.mag === id.slice(4); attach[id].position.set(0, -ms.out * .17, 0); attach[id].visible = on && ms.away < .3;
   }
   if (boltPivot) { boltPivot.rotation.x = -bolt.lift * 1.05; boltPivot.position.x = -bolt.slide * .1; if (portStrip) portStrip.visible = bolt.slide < .05 && bolt.lift < .3; }
-  muzzleFlash.material.opacity *= Math.exp(-dt * 45);
+  muzzleFlash.material.opacity *= Math.exp(-dt * 45); bloom.material.opacity *= Math.exp(-dt * 10); bloom.visible = bloom.material.opacity > .02;
   // pistol: hip position at the right, or raised so the sights sit on the centre line when aiming
   S.aimBlend += ((S.aim && S.shown === 'pistol' ? 1 : 0) - S.aimBlend) * Math.min(1, dt * 14);
   if (pistolMeta) {
     const a = S.aimBlend, sr = pistolMeta.sightRear, bob = Math.sin(S.t * 1.7) * .002;
     // hip: close in, right of centre, turned so the back of the slide and its right flank face the eye (like a held-out service pistol)
-    pistol.position.set(HIP.x * (1 - a) - pst.tilt * .03, HIP.y * (1 - a) + (-sr[1] - .0015) * a + bob - pst.swap * .4 + pst.tilt * .035 + pst.bump * .012, HIP.z * (1 - a) + (-.36 + sr[0]) * a + kick * .9 + pst.tilt * .04);
-    pistol.rotation.set(HIP.rx * (1 - a) + kick * 3.2 - pst.swap * .7 + pst.tilt * .4 + pst.bump * .04, HIP.ry * (1 - a) + pst.tilt * .25, HIP.rz * (1 - a) - pst.tilt * .5);
+    // reload: the gun comes up and is laid over so its left side faces the eye (muzzle up-left, grip to the left); pst.rack brings it back upright for the slide pull
+    const tl2 = pst.tilt, sw2 = pst.swap;
+    pistol.position.set(HIP.x * (1 - a) + tl2 * .03 + sw2 * .12, HIP.y * (1 - a) + (-sr[1] - .0015) * a + bob - sw2 * .42 + tl2 * .1 + pst.bump * .014, HIP.z * (1 - a) + (-.46 + sr[0]) * a + kick * .9 + tl2 * .12);
+    pistol.rotation.set(HIP.rx * (1 - a) + kick * 3.4 - sw2 * .8 + tl2 * .95 + pst.bump * .05, HIP.ry * (1 - a) + tl2 * .12, HIP.rz * (1 - a) - tl2 * 1.28);
     slideGrp.position.x = -pst.slide * pistolMeta.slideTravel;
     const ax = pistolMeta.magAxis, drop = pst.mag * .26, mw = pistolMeta.magwell, ca = Math.cos(pst.spin), sa = Math.sin(pst.spin);
     magGrp.rotation.z = pst.spin; magGrp.position.set(ax[0] * drop + mw[0] - (mw[0] * ca - mw[1] * sa), ax[1] * drop + mw[1] - (mw[0] * sa + mw[1] * ca), 0); magGrp.visible = pst.mag < .98;
@@ -962,21 +978,26 @@ renderer.setAnimationLoop(() => {
     armR.pose({pistolL: 1}); armR.place(tgt, elbow, palm, .05);
     knifeTilt.rotation.z = .5 + st * 1.0 + sw * .7 - wd * .5;
     armL.root.visible = false;
-  } else if (armsOn) {                               // two-handed pistol hold; the left hand does the magazine change
+  } else if (armsOn) {                               // one-handed pistol hold; the left hand only appears to change the magazine or work the slide
     // firing hand: web high under the beavertail, knuckles at the front strap; the finger goes onto the trigger when aiming or firing
-    const trg = Math.min(1, S.aimBlend + (anim.kind === 'pshot' ? 1 : 0)), off = (pistol.position.x - HIP.x) * .6, ha = 1 - S.aimBlend;
-    armR.pose({pistolRH: (1 - trg) * ha, pistolR: (1 - trg) * (1 - ha), pistolRT: trg}); armR.place(P(PA.grip).add(V3(0, -.01, .002)), V3(ELBOW_PR.x + off - .1 * (1 - ha), ELBOW_PR.y, ELBOW_PR.z), V3(-1, .04 + .25 * ha, .06 - .3 * ha), .049);
-    const ax = pistolMeta.magAxis, well = P(PA.magwell).add(V3(-.013 - pst.mag * .09, -.027 - pst.mag * .18, .02));
-    const tl = P(PA.support).add(V3(.004 - .012 * ha, .012 - .01 * ha, .004 + .004 * ha)).lerp(V3(-.34, -.62, -.2), pst.left).lerp(well, pst.well)
-      .lerp(P(PA.port).add(V3(-.02, .03, .05 + Math.max(0, pst.slide - 1) * .15)), pst.rack);
-    armL.pose({pistolL: Math.max(0, 1 - pst.well * .5 - pst.left * .5 - pst.rack), relax: (pst.well + pst.left) * .5, grip: pst.rack}); armL.place(tl, V3(ELBOW_PL.x + off - .14 * (1 - ha), ELBOW_PL.y + .04 * (1 - ha), ELBOW_PL.z), V3(1, .1 + .35 * ha, .12 - .2 * ha).lerp(V3(.55, .85, .1), pst.well).lerp(V3(.7, -.7, 0), pst.rack).normalize(), .058 - pst.well * .02);
-    if (SD && pistolModel) {                          // close the hands onto the gun instead of trusting fixed angles
+    const trg = Math.min(1, S.aimBlend + (anim.kind === 'pshot' ? 1 : 0)), a = S.aimBlend;
+    const elbowR = V3(ELBOW_PR.x - .1 * a + pst.tilt * .1, ELBOW_PR.y, ELBOW_PR.z - pst.tilt * .1);
+    armR.pose({pistolR: 1 - trg, pistolRT: trg}); armR.place(P(PA.grip).add(V3(0, -.01, .002)), elbowR, V3(-1, .04, .06), .049);
+    const lw = Math.min(1, pst.well + pst.rack);
+    armL.root.visible = lw > .01;
+    if (armL.root.visible) {
+      const away = V3(-.46, -.6, -.3);
+      const tl = away.clone().lerp(P(PA.magHold).add(V3(-.01, -.012, .012)), pst.well)
+        .lerp(P(PA.port).add(V3(-.022, .03, .045 + Math.max(0, pst.slide - 1) * .14)), pst.rack);
+      const magDir = new THREE.Vector3(...pistolMeta.magAxis).transformDirection(pistolModel.matrixWorld).transformDirection(camera.matrixWorldInverse);
+      armL.pose({grip: 1}); armL.place(tl, ELBOW_PL, V3(.5, .6, .5).lerp(V3(.7, -.7, 0), pst.rack).normalize(), .05);
+    }
+    if (SD && pistolModel) {                          // close the hand onto the gun instead of trusting fixed angles
       pistolModel.updateMatrixWorld(true); pmInv.copy(pistolModel.matrixWorld).invert();
       // fingers run forward across the grip (square to its axis) so they can wrap round the front strap
       const ga = pistolMeta.magAxis, gl = Math.hypot(ga[0], ga[1]), gx = ga[0] / gl, gy = ga[1] / gl, dt0 = gx;
       const fd = new THREE.Vector3(1 - dt0 * gx, -dt0 * gy, 0).normalize().transformDirection(pistolModel.matrixWorld);
       armR.conform(gunSdf, [false, true, true, true], 1, true, fd);
-      armL.conform(gunSdfFat, [true, true, true, true], 1 - Math.min(1, (pst.left + pst.well + pst.rack) * 3), true, fd.clone().addScaledVector(new THREE.Vector3(...pistolMeta.magAxis).transformDirection(pistolModel.matrixWorld), .35).normalize());
     }
   }
   for (let i = casings.length - 1; i >= 0; i--) { const c = casings[i], u = c.userData; u.t += dt; u.v.y -= G * dt; c.position.addScaledVector(u.v, dt);
