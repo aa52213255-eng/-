@@ -28,7 +28,9 @@ MATERIALS = {
     "lens":    ((0.060, 0.110, 0.180), 0.9, 0.08),
 }
 
-parts = {m: {"v": [], "f": [], "n": 0} for m in MATERIALS}
+# moving parts kept as their own meshes; they reuse another material's textures
+ALIAS = {"bolt_metal": "metal", "bolt_steel": "steel", "port_steel": "steel"}
+parts = {m: {"v": [], "f": [], "n": 0} for m in [*MATERIALS, *ALIAS]}
 
 
 def add(mat, V, F, flat=False):
@@ -206,17 +208,19 @@ lathe("metal", o, X, [(336, 0), (336, 8.8), (336, 8.8), (352, 8.6), (560, 7.6),
                       (650, 5.2), (647, 4.4), (647, 4.4), (647, 2.2), (647, 2.2),
                       (630, 2.2), (630, 0)], seg=32)
 # bolt shroud / cocking piece behind the receiver
-lathe("metal", o, X, [(218, 0), (218, 4.6), (218, 4.6), (220, 6.4), (232, 7.0),
+lathe("bolt_metal", o, X, [(218, 0), (218, 4.6), (218, 4.6), (220, 6.4), (232, 7.0),
                       (238, 7.6), (238, 7.6), (243.5, 7.6), (243.5, 0)])
 # ejection port with the bright bolt body showing through
-box("steel", 284, 317, AXIS_Y - 4.6, AXIS_Y + 1.5, 7.4, 9.75)
+box("rubber", 284, 317, AXIS_Y - 4.6, AXIS_Y + 1.5, 7.2, 9.55)          # dark open action
+box("port_steel", 284, 317, AXIS_Y - 4.4, AXIS_Y + 1.3, 9.5, 9.75)   # bolt seen through the port (hidden when open)
+cyl("bolt_steel", o, X, 236, 330, 6.6)                               # bolt body, slides out the back
 box("metal", 282, 284, AXIS_Y - 5.4, AXIS_Y + 2.2, 7.0, 9.9)
 box("metal", 317, 319, AXIS_Y - 5.4, AXIS_Y + 2.2, 7.0, 9.9)
 # bolt handle: out of the receiver, swept down and back, ball knob
-tube("metal", [(247, AXIS_Y, 6), (247.5, AXIS_Y + 3, 14), (249, AXIS_Y + 12, 20),
+tube("bolt_metal", [(247, AXIS_Y, 6), (247.5, AXIS_Y + 3, 14), (249, AXIS_Y + 12, 20),
                (251, AXIS_Y + 24, 23.5), (252, AXIS_Y + 32, 24.5)],
      [3.0, 3.0, 2.7, 2.4, 2.4])
-sphere("metal", (252.3, AXIS_Y + 36.5, 24.8), 5.6)
+sphere("bolt_metal", (252.3, AXIS_Y + 36.5, 24.8), 5.6)
 
 # trigger guard, floor plate and trigger
 gz = 4.2
@@ -273,7 +277,17 @@ for rx in (268, 346):
 # real-world size of one texture tile, in metres, per material
 TILE = {"stock": 0.07, "rubber": 0.05, "metal": 0.05, "scope": 0.06, "steel": 0.03, "lens": 0.04}
 NODE_NAMES = {"stock": "Stock", "rubber": "RecoilPad", "metal": "Metal",
-              "scope": "Scope", "steel": "Bolt", "lens": "Lens"}
+              "scope": "Scope", "steel": "Screws", "lens": "Lens",
+              "bolt_metal": "BoltHandle", "bolt_steel": "BoltBody", "port_steel": "BoltPort"}
+# points the game animates around (photo pixels): bolt axis, knob, ejection port, grip, fore-end, muzzle
+ANCHORS = {"axis": (0, AXIS_Y, 0), "knob": (252.3, AXIS_Y + 36.5, 24.8), "port": (300, AXIS_Y - 2, 11),
+           "load": (300, AXIS_Y - 9, 9), "grip": (178, 108, 9), "fore": (410, 93, -3), "muzzle": (652, AXIS_Y, 0)}
+CENTRE = None
+
+
+def to_model(p):
+    """Photo-pixel point -> exported model coordinates (call after finish())."""
+    return ((np.asarray(p, float) - CENTRE) * np.array([1, -1, 1]) * SCALE).tolist()
 
 
 def box_uv(V, N, F, tile):
@@ -297,10 +311,12 @@ def box_uv(V, N, F, tile):
 
 
 def finish():
+    global CENTRE
     out = {}
     allv = np.concatenate([np.concatenate(p["v"]) for p in parts.values() if p["v"]])
     lo, hi = allv.min(axis=0), allv.max(axis=0)
     centre = np.array([(lo[0] + hi[0]) / 2, hi[1], 0.0])   # origin: mid-length, lowest point
+    CENTRE = centre
     for m, p in parts.items():
         if not p["v"]:
             continue
@@ -312,7 +328,7 @@ def finish():
         for i in range(3):
             np.add.at(N, F[:, i], fn)
         N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
-        V, N, UV, F = box_uv(V, N, F, TILE[m])
+        V, N, UV, F = box_uv(V, N, F, TILE[ALIAS.get(m, m)])
         out[m] = (V.astype(np.float32), N.astype(np.float32),
                   UV.astype(np.float32), F.astype(np.uint32))
     return out
@@ -343,6 +359,7 @@ def write_glb(meshes, pngs, path):
     buf = bytearray()
     views, accessors, mats, meshes_js, nodes = [], [], [], [], []
     images, textures_js = [], []
+    tix = {}
 
     def align():
         while len(buf) % 4:
@@ -368,12 +385,16 @@ def write_glb(meshes, pngs, path):
         return len(textures_js) - 1
 
     for name, (V, N, UV, F) in meshes.items():
-        t = pngs[name]
+        base = ALIAS.get(name, name)
+        if base not in tix:   # moving parts share their base material's textures
+            t = pngs[base]
+            tix[base] = [image(t["color"], base + "_color"), image(t["mr"], base + "_metalRough"),
+                         image(t["normal"], base + "_normal")]
+        ci, mi, ni = tix[base]
         mats.append({"name": name, "pbrMetallicRoughness": {
-            "baseColorTexture": {"index": image(t["color"], name + "_color")},
-            "metallicRoughnessTexture": {"index": image(t["mr"], name + "_metalRough")},
+            "baseColorTexture": {"index": ci}, "metallicRoughnessTexture": {"index": mi},
             "metallicFactor": 1.0, "roughnessFactor": 1.0},
-            "normalTexture": {"index": image(t["normal"], name + "_normal"), "scale": 1.0}})
+            "normalTexture": {"index": ni, "scale": 1.0}})
         prim = {"attributes": {"POSITION": push(V, 34962, 5126, "VEC3", True),
                                "NORMAL": push(N, 34962, 5126, "VEC3"),
                                "TEXCOORD_0": push(UV, 34962, 5126, "VEC2")},
@@ -417,7 +438,7 @@ def write_obj(meshes, path):
             f.writelines(f"v {v[0]:.6f} {v[1]:.6f} {v[2]:.6f}\n" for v in V)
             f.writelines(f"vt {t[0]:.5f} {1 - t[1]:.5f}\n" for t in UV)
             f.writelines(f"vn {n[0]:.4f} {n[1]:.4f} {n[2]:.4f}\n" for n in N)
-            f.write(f"usemtl {name}\n")
+            f.write(f"usemtl {ALIAS.get(name, name)}\n")
             for a, b, c in F + off:
                 f.write(f"f {a}/{a}/{a} {b}/{b}/{b} {c}/{c}/{c}\n")
             off += len(V)
