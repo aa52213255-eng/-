@@ -325,7 +325,8 @@ const anchor = (pt, parent, dy = 0) => { const o = new THREE.Object3D(); o.posit
   try {
     $('go').textContent = '총 불러오는 중… 모델';
     const [rf, at, ps, kn] = await Promise.all([loadMeshes('knife_mesh.json').catch(() => null)].concat([loadMeshes('rifle_mesh.json'), loadMeshes('attach_mesh.json').catch(() => ({meshes: []})), loadMeshes('pistol_mesh.json').catch(() => null)])).then(r => [r[1], r[2], r[3], r[0]]);
-    const m = new THREE.Group(); m.rotation.y = Math.PI / 2;
+    const m = new THREE.Group(); m.rotation.y = Math.PI / 2; rifleModel = m;
+    fetch('rifle_sdf.json').then(r => r.json()).then(d => { RS = d; }).catch(() => {});
     const meta = rf.meta, axisY = meta.axis[1];
     boltPivot = new THREE.Group(); boltPivot.position.y = axisY; m.add(boltPivot);   // bolt turns and slides on the bore axis
     for (const mesh of rf.meshes) {
@@ -456,6 +457,20 @@ function gunSdf(p) {
   return (Math.min(Math.max(qa, qb), 0) + Math.hypot(Math.max(qa, 0), Math.max(qb, 0)) - r) * S;
 }
 const gunSdfFat = p => gunSdf(p) - .017;   // the support hand wraps over the firing hand's fingers
+// rifle stock as a loft of rounded-box sections (rifle_sdf.json) plus the trigger guard
+let RS = null, rifleModel = null; const rmInv = new THREE.Matrix4(), rsp = new THREE.Vector3();
+function tbl(T, x) { if (x <= T[0][0]) return T[0][1]; for (let i = 1; i < T.length; i++) if (x <= T[i][0]) { const [x0, y0] = T[i - 1], [x1, y1] = T[i]; return y0 + (y1 - y0) * (x - x0) / (x1 - x0); } return T[T.length - 1][1]; }
+function rifleSdf(p) {
+  rsp.copy(p).applyMatrix4(rmInv);
+  const S = RS.S, px = rsp.x / S + RS.C[0], py = -rsp.y / S + RS.C[1], pz = rsp.z / S;
+  const x = Math.min(Math.max(px, 22), 557), top = tbl(RS.TOP, x), bot = tbl(RS.BOT, x), hw = tbl(RS.WID, x), n = tbl(RS.POW, x);
+  const hy = (bot - top) / 2, u = Math.abs(py - (top + bot) / 2) / hy, v = Math.abs(pz) / hw;
+  let d = ((u ** n + v ** n) ** (1 / n) - 1) * Math.min(hy, hw) + Math.abs(px - x);
+  const [g0, g1, g2, g3, gz] = RS.guard, gx = Math.max(g0 - px, px - g1, 0), gy = Math.max(g2 - py, py - g3, 0), gzz = Math.max(Math.abs(pz) - gz, 0);
+  const inG = Math.max(g0 - px, px - g1, g2 - py, py - g3, Math.abs(pz) - gz);
+  d = Math.min(d, inG > 0 ? Math.hypot(gx, gy, gzz) : inG);
+  return d * S;
+}
 const MV = {x: 0, z: 0, y: 0, vy: 0, keys: {}};   // walking offset and jump height
 const kn = {swing: 0, stab: 0, dir: 1, wind: 0, stop: 0, fov: 0, ky: 0, kp: 0, kr: 0, shake: 0, trail: 0, lx: 0, lz: 0, fx: 0, fz: 0, hit: false};   // knife attack progress, camera kicks, lunge
 // slash trail: two thin arcs in front of the camera that flash along the path of the blade
@@ -469,6 +484,8 @@ const cutMat = new THREE.MeshBasicMaterial({color: 0x2b1d10, polygonOffset: true
 const ms = {hand: 0, out: 0, away: 0, pose: 0, bump: 0};   // rifle box-magazine change: left hand on the mag, mag out, hand away
 const pst = {slide: 0, mag: 0, lock: false, left: 0, well: 0, tilt: 0, swap: 0, bump: 0, rack: 0, spin: 0};   // pistol slide / magazine / left hand, weapon swap dip
 S.anim = anim;   // exposed with S (window.game) for automated checks
+S.V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+S.rifleClear = () => RS && rifleModel ? (rifleModel.updateMatrixWorld(true), rmInv.copy(rifleModel.matrixWorld).invert(), {R: armR.clearance(rifleSdf, 1), L: armL.clearance(rifleSdf, 1)}) : null;
 S.handClear = () => SD && pistolModel ? (pmInv.copy(pistolModel.matrixWorld).invert(), {R: armR.clearance(gunSdf, 1), L: armL.clearance(gunSdfFat, 1)}) : null;
 S.camPos = () => camera.position.toArray();
 const ss = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
@@ -892,6 +909,7 @@ renderer.setAnimationLoop(() => {
   const pc = anim.pose, pr = anim.rpose, kick = S.recoil;
   rifle.visible = S.shown === 'rifle' && (!S.aim || camera.fov > 30);
   rifle.position.set(RIFLE_BASE.x - pc * .11 - pr * .13, RIFLE_BASE.y + pc * .19 + pr * .2 + Math.sin(S.t * 1.6) * .003 - pst.swap * .45, RIFLE_BASE.z - pc * .2 - pr * .2 + kick * 1.6);
+  if (S.vmLift) rifle.position.add(S.vmLift);   // test hook: lift the viewmodel into view for inspection
   rifle.rotation.set(kick * 1.5 + pc * .17 + pr * .2 - pst.swap * .5, pc * .26 + pr * .3, pc * .6 + pr * .7);
   if (ms.pose || ms.bump) {                          // magazine change: muzzle up, rifle rolled so the magazine well faces in
     rifle.position.x -= ms.pose * .2; rifle.position.y += ms.pose * .3 + ms.bump * .012; rifle.position.z -= ms.pose * .14;
@@ -924,10 +942,17 @@ renderer.setAnimationLoop(() => {
     tgt.lerp(P(A.load).add(V3(.07 - hand.push * .025, .035 - hand.push * .02, .03)), hand.L);
     const palm = V3(0, 0, 0).addScaledVector(PALM.grip, wG).addScaledVector(PALM.knob, wK).addScaledVector(PALM.pinch, wP).normalize();
     armR.pose({grip: wG, knob: wK, pinch: wP}); armR.place(tgt, ELBOW_R, palm);
+    if (RS && rifleModel) { rifleModel.updateMatrixWorld(true); rmInv.copy(rifleModel.matrixWorld).invert(); }
+    if (RS && rifleModel && wG > .02) {           // firing hand closes round the wrist of the stock; index finger stays off to the side
+      const gd = new THREE.Vector3(.97, .26, 0).normalize().transformDirection(rifleModel.matrixWorld);
+      armR.conform(rifleSdf, [false, true, true, true], wG, true, gd);
+    }
     A.magHold.position.set(A.mag.position.x, A.mag.position.y - .03 - ms.out * .17, 0);
     const mgp = P(A.magHold).add(V3(-.012, -.01, .01));
     const tlr = P(A.fore).add(V3(-.012, -.045, .01)).lerp(mgp, ms.hand).lerp(V3(-.42, -.72, -.15), ms.away);
     armL.pose({support: 1 - ms.hand, grip: ms.hand}); armL.place(tlr, ELBOW_L, PALM.support.clone().lerp(V3(1, .25, .1), ms.hand).normalize(), .045);
+    if (RS && rifleModel && ms.hand < .98)        // support hand cradles the fore-end: palm under it, fingers up the far side
+      armL.conform(rifleSdf, [true, true, true, true], 1 - ms.hand, true, new THREE.Vector3(0, 0, 1).transformDirection(rifleModel.matrixWorld));
   } else if (armsOn && S.shown === 'knife') {        // knife in the right fist; the arm itself does the slash / stab
     const sw = kn.swing, st = kn.stab, d = kn.dir, dip = pst.swap * .4;
     const wd = kn.wind;
