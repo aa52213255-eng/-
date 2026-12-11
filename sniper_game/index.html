@@ -19,7 +19,7 @@
 html,body{margin:0;height:100%;background:var(--night);color:var(--ink);font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
 #view{position:fixed;inset:0;touch-action:none}
 #view canvas{display:block;width:100%;height:100%}
-#scope{position:fixed;inset:0;pointer-events:none;display:none}
+#scope{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;display:none}
 .hud{position:fixed;pointer-events:none;text-shadow:0 1px 3px #000c;font-weight:700}
 #tl{top:14px;left:16px}#tr{top:14px;right:16px;text-align:right}
 #br{bottom:16px;right:16px;text-align:right}#bc{bottom:22px;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap}
@@ -431,7 +431,8 @@ S.anim = anim;   // exposed with S (window.game) for automated checks
 const ss = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 const once = (key, cond, fn) => { if (cond && !anim.done.has(key)) { anim.done.add(key); fn(); } };
 function startAnim(kind) { anim.kind = kind; anim.t = 0; anim.loaded = 0; anim.done.clear(); }
-function endAnim() { kn.swing = kn.stab = 0; pst.slide = pst.lock ? 1 : 0; pst.mag = pst.left = pst.well = pst.tilt = pst.swap = 0; anim.kind = null; anim.pose = anim.rpose = 0; bolt.lift = bolt.slide = 0; hand.K = hand.P = hand.L = hand.push = 0; S.cycle = 0; S.reload = 0; S.scopeOut = false; cartridge.visible = false; }
+function endAnim() { kn.swing = kn.stab = 0; pst.slide = pst.lock ? 1 : 0; pst.mag = pst.left = pst.well = pst.tilt = pst.swap = 0; anim.kind = null; anim.pose = anim.rpose = 0; bolt.lift = bolt.slide = 0; hand.K = hand.P = hand.L = hand.push = 0; S.cycle = 0; S.reload = 0; S.scopeOut = false; cartridge.visible = false;
+  if (anim.want) { anim.want = false; reload(); } }
 window.game = S;
 let best = 0; try { best = +localStorage.getItem('sniperBest') || 0; } catch (e) {}
 const showBest = () => { const txt = best ? `최고 점수 ${best}` : ''; $('best').textContent = txt; $('oBest').textContent = txt; };
@@ -558,7 +559,8 @@ function meleeHit(kind) {
 function toggleScope() { if (S.weapon === 'knife') return attack('stab'); if (S.state === 'play' && !S.reload) { S.scoped = !S.scoped; sfx.click(0, 1400); } }
 function reload() {
   const mag = WPN[S.weapon].mag;
-  if (S.state !== 'play' || anim.kind || S.ammo === mag) return;
+  if (S.state !== 'play' || S.ammo === mag) return;
+  if (anim.kind) { if (anim.kind === 'cycle' || anim.kind === 'pshot') anim.want = true; return; }   // remember R pressed mid-shot, reload when the action finishes
   if (S.weapon === 'pistol') { S.reload = 1; startAnim('preload'); return; }
   S.scoped = false; S.reload = 1; anim.n = mag - S.ammo; startAnim('reload');
 }
