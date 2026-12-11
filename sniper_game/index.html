@@ -145,7 +145,7 @@ const ROUND = 60, G = 9.81, CYCLE = 1.35, T_OPEN = .6, T_RND = .5, T_CLOSE = .75
 const WPN = {knife: {name: '칼', v0: 1, zero: 1, mag: 0, ammo: 0}, rifle: {name: '저격총', v0: 900, zero: 100, mag: 5, ammo: 5}, pistol: {name: '권총', v0: 375, zero: 25, mag: 17, ammo: 17}};
 for (const w of Object.values(WPN)) w.zeroAngle = G * w.zero / (2 * w.v0 * w.v0);   // barrel tilt so the bullet crosses the sight line at the zero
 // rifle stats derived from the chosen attachments (applyLoadout)
-const ST = {recoil: 1, flash: true, quiet: false, loud: false, v0: 1, zMin: 2.5, zMax: 14, zStart: 6, reticle: 'mil', keepAim: false, rnd: T_RND, sway: 1, aimSpeed: 14};
+const ST = {shake: .3, recoil: 1, flash: true, quiet: false, loud: false, v0: 1, zMin: 2.5, zMax: 14, zStart: 6, reticle: 'mil', keepAim: false, rnd: T_RND, sway: 1, aimSpeed: 14};
 const TOUCH = matchMedia('(pointer:coarse)').matches;
 
 // ---------- renderer / scene
@@ -493,6 +493,7 @@ const cutMat = new THREE.MeshBasicMaterial({color: 0x2b1d10, polygonOffset: true
 const ms = {hand: 0, out: 0, away: 0, pose: 0, bump: 0};   // rifle box-magazine change: left hand on the mag, mag out, hand away
 const pst = {slide: 0, mag: 0, lock: false, left: 0, well: 0, tilt: 0, swap: 0, bump: 0, rack: 0, spin: 0};   // pistol slide / magazine / left hand, weapon swap dip
 S.anim = anim;   // exposed with S (window.game) for automated checks
+S.camRec = 0; S.camRot = () => [camera.rotation.x, camera.rotation.y, camera.rotation.z, flash.intensity, bloom.visible ? bloom.material.opacity : 0];
 S.V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 S.rifleClear = () => RS && rifleModel ? (rifleModel.updateMatrixWorld(true), rmInv.copy(rifleModel.matrixWorld).invert(), {R: armR.clearance(rifleSdf, 1), L: armL.clearance(rifleSdf, 1)}) : null;
 S.handClear = () => SD && pistolModel ? (pmInv.copy(pistolModel.matrixWorld).invert(), {R: armR.clearance(gunSdf, 1), L: armL.clearance(gunSdfFat, 1)}) : null;
@@ -536,9 +537,10 @@ const OPTS = {
   mag: ['탄창', {std: ['기본 5발', ''], extended: ['확장 10발', '확장 탄창: 10발. 재장전은 탄창째 교체'], quick: ['퀵 탄창', '퀵 탄창: 5발. 탄창째 교체하고 20% 더 빠름']}],
   stock: ['개머리판', {none: ['없음', ''], cheekpad: ['칙패드', '칙패드: 조준 흔들림 30% 감소']}],
   support: ['받침', {none: ['없음', ''], bipod: ['양각대', '양각대: 조준 흔들림 50% 감소. 스코프 켜는 속도는 절반']}],
+  shake: ['화면 흔들림', {off: ['끄기', '화면 흔들림 없음. 총만 튀어 오르고 섬광도 약해져서 어지럽지 않아'], low: ['약하게', '화면 흔들림 30%, 섬광 약함. 연사해도 덜 어지러움'], mid: ['보통', '반동과 섬광을 원래대로']}],
   pmag: ['권총 탄창', {std: ['기본 17발', ''], ext: ['확장 33발', '권총 확장 탄창: 33발']}],
 };
-const LO = {muzzle: 'none', scope: 'std', mag: 'std', stock: 'none', support: 'none', pmag: 'std'};
+const LO = {muzzle: 'none', scope: 'std', mag: 'std', stock: 'none', support: 'none', pmag: 'std', shake: 'low'};
 try { const saved = JSON.parse(localStorage.getItem('sniperLoadout') || '{}'); for (const k in LO) if (OPTS[k][1][saved[k]]) LO[k] = saved[k]; } catch (e) {}
 S.loadout = LO;
 function applyLoadout() {
@@ -550,6 +552,7 @@ function applyLoadout() {
   WPN.rifle.mag = LO.mag === 'extended' ? 10 : 5; ST.rnd = LO.mag === 'quick' ? .3 : T_RND;
   WPN.pistol.mag = LO.pmag === 'ext' ? 33 : 17; if (extMag) extMag.visible = LO.pmag === 'ext';
   if (S.state !== 'play') { WPN.pistol.ammo = WPN.pistol.mag; if (S.weapon === 'pistol') S.ammo = WPN.pistol.mag; }
+  ST.shake = {off: 0, low: .3, mid: 1}[LO.shake];
   ST.sway = (LO.stock === 'cheekpad' ? .7 : 1) * (LO.support === 'bipod' ? .5 : 1); ST.aimSpeed = LO.support === 'bipod' ? 7 : 14;
   S.zoom = ST.zStart;
   const on = new Set(['muzzle_' + LO.muzzle, 'scope_' + LO.scope, 'mag_' + LO.mag, LO.stock === 'cheekpad' ? 'stock_cheekpad' : '', LO.support === 'bipod' ? 'bipod' : '']);
@@ -778,10 +781,11 @@ function fire() {
   const tr = new THREE.Sprite(tracerMat); tr.scale.set(.06, .06, 1); scene.add(tr);
   bullets.push({p: camera.getWorldPosition(new THREE.Vector3()), v, life: 0, tr});
   const showFlash = isP || ST.flash;
-  S.recoil += isP ? .05 : (S.aim ? .035 : .06) * ST.recoil; S.punch = isP ? .6 : ST.recoil; flash.intensity = showFlash ? 40 : 3;
+  const fl = .2 + .8 * ST.shake;                       // flash strength follows the shake setting: the scene-wide light and the white bloom are what strobe in full-auto
+  S.recoil = Math.min(.1, S.recoil + (isP ? .05 : (S.aim ? .035 : .06) * ST.recoil)); S.punch = (isP ? .6 : ST.recoil) * ST.shake; flash.intensity = showFlash ? (isP ? 16 : 40) * fl : 3;
   if (showFlash) {
     muzzleFlash.material.opacity = 1; muzzleFlash.material.rotation = Math.random() * 6.28;
-    if (isP) { bloom.material.opacity = 1; bloom.scale.setScalar(.72 + Math.random() * .14); }
+    if (isP) { bloom.material.opacity = Math.max(bloom.material.opacity, .75 * fl); bloom.scale.setScalar(.55 + Math.random() * .06); }   // holds a steady glow while the button stays down instead of pulsing
     const mz = (isP ? PA : A).muzzle; if (mz) puff(mz.getWorldPosition(new THREE.Vector3()), false, isP ? .05 : .3);
   }
   sfx.shot(isP ? 'pistol' : ST.quiet ? 'quiet' : ST.loud ? 'loud' : '');
@@ -909,6 +913,7 @@ renderer.setAnimationLoop(() => {
   const swayX = (Math.sin(S.t * .83) + .5 * Math.sin(S.t * 1.91)) * amp, swayY = (Math.sin(S.t * 1.27) * .8 + .4 * Math.sin(S.t * 2.3)) * amp;
   S.recoil *= Math.exp(-dt * 7);
   S.punch *= Math.exp(-dt * 9);
+  S.camRec += (Math.min(S.recoil, .08) * ST.shake - S.camRec) * (1 - Math.exp(-dt * 6));   // the view follows the recoil through a low-pass, so ten shots a second blur into one gentle lift instead of ten jolts
   if (playing) {
     const k = MV.keys, fx = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0), rx = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
     const len = Math.hypot(fx, rx) || 1, sp = (S.aim ? 1 : 3.5) * dt / len, sy = Math.sin(S.yaw), cy = Math.cos(S.yaw);
@@ -918,14 +923,14 @@ renderer.setAnimationLoop(() => {
   }
   camera.position.set(MV.x, 1.55 + MV.y, MV.z);
   { const k = Math.exp(-dt * 9); kn.ky *= k; kn.kp *= k; kn.kr *= k; kn.fov *= Math.exp(-dt * 8); kn.shake *= Math.exp(-dt * 11); kn.trail *= Math.exp(-dt * 8); }
-  const shk = kn.shake * .014, shP = Math.sin(S.t * 83) * shk, shY = Math.sin(S.t * 67 + 1) * shk;
+  const SK = ST.shake, shk = kn.shake * .014 * SK, shP = Math.sin(S.t * 83) * shk, shY = Math.sin(S.t * 67 + 1) * shk;
   trail.visible = kn.trail > .03; if (trail.visible) { trail.scale.setScalar(1.15 - kn.trail * .15); for (const m of trail.children) m.material.opacity = m.userData.op * kn.trail; }
-  camera.rotation.set(S.pitch + swayY + S.recoil + kn.kp + shP, S.yaw + swayX + kn.ky + shY, Math.sin(S.t * 55) * S.punch * .006 + kn.kr);
-  const tf = fovNow() + kn.fov; camera.fov += (tf - camera.fov) * Math.min(1, dt * (S.shown === 'pistol' ? 16 : S.shown === 'knife' ? 24 : ST.aimSpeed));
+  camera.rotation.set(S.pitch + swayY + S.camRec + (kn.kp + shP) * Math.max(SK, .35), S.yaw + swayX + (kn.ky + shY) * Math.max(SK, .35), Math.sin(S.t * 55) * S.punch * .006 + kn.kr * Math.max(SK, .35));
+  const tf = fovNow() + kn.fov * Math.max(SK, .35); camera.fov += (tf - camera.fov) * Math.min(1, dt * (S.shown === 'pistol' ? 16 : S.shown === 'knife' ? 24 : ST.aimSpeed));
   if (Math.abs(camera.fov - tf) < .01) camera.fov = tf;
   camera.updateProjectionMatrix();
   // viewmodel: recoil kick, then the rifle comes up and rolls so the bolt work / loading is in view
-  const pc = anim.pose, pr = anim.rpose, kick = S.recoil;
+  const pc = anim.pose, pr = anim.rpose, kick = Math.min(S.recoil, .08) * (.5 + .5 * ST.shake);
   rifle.visible = S.shown === 'rifle' && (!S.aim || camera.fov > 30);
   rifle.position.set(RIFLE_BASE.x - pc * .11 - pr * .13, RIFLE_BASE.y + pc * .19 + pr * .2 + Math.sin(S.t * 1.6) * .003 - pst.swap * .45, RIFLE_BASE.z - pc * .2 - pr * .2 + kick * 1.6);
   if (S.vmLift) rifle.position.add(S.vmLift);   // test hook: lift the viewmodel into view for inspection
