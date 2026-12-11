@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>저격 사격장</title>
 <link rel="artifact-thumbnail" href="thumb.png">
-<meta name="claude:search" content="A first-person sniper range game in the browser. You look through a bolt-action rifle's scope, hold your breath, allow for bullet drop and wind, and knock down steel plates at 100 to 450 metres before a 60-second timer runs out. Dusk desert range with mil-dot reticle, score, accuracy and best score.">
+<meta name="claude:search" content="A first-person shooting range game in the browser with a bolt-action sniper rifle and a pistol. You pick rifle attachments (suppressor, compensator, flash hider, three scopes, magazines, cheek pad, bipod) that change how it looks and handles, then knock down steel plates from 15 to 450 metres in 60 seconds, allowing for bullet drop and wind. Dusk desert range with gloved hands, bolt and slide animations, score and best score.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
 <style>
@@ -35,7 +35,7 @@ html,body{margin:0;height:100%;background:var(--night);color:var(--ink);font:16p
 #cross:before,#cross:after{content:"";position:absolute;background:#fff9;box-shadow:0 0 2px #000}
 #cross:before{left:8px;top:0;width:2px;height:18px}#cross:after{top:8px;left:0;height:2px;width:18px}
 .card{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 40%,#10182699,#0a0f19ee);padding:16px;z-index:5}
-.card>div{width:min(560px,100%);background:#141d2ccc;border:1px solid #e3a64a55;border-radius:14px;padding:clamp(20px,4vw,34px);box-shadow:0 20px 60px #000a}
+.card>div{width:min(940px,100%);max-height:calc(100vh - 24px);overflow:auto;background:#141d2ccc;border:1px solid #e3a64a55;border-radius:14px;padding:clamp(20px,4vw,34px);box-shadow:0 20px 60px #000a}
 h1{word-break:keep-all;font:clamp(34px,7vw,52px)/1.05 "Black Han Sans",sans-serif;margin:0 0 6px;color:var(--brass);text-wrap:balance}
 .card p{margin:0 0 14px;color:var(--dim)}
 .keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0 0 20px;font-size:15px}
@@ -47,6 +47,15 @@ button:disabled{opacity:.55;cursor:wait}button:focus-visible{outline:3px solid #
 #touch{position:fixed;right:16px;bottom:96px;display:none;flex-direction:column;gap:12px;z-index:3}
 #touch button{width:76px;height:76px;padding:0;border-radius:50%;font-size:15px;background:#e3a64acc}
 #touch button.alt{background:#ffffff33;color:var(--ink)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 30px;align-items:start}
+.cols h2{font:20px/1.2 "Black Han Sans",sans-serif;margin:0 0 8px;color:var(--ink);font-weight:400}
+.slot{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}
+.slot span{width:4.6em;flex:none;color:var(--dim);font-size:14px}
+.opt{min-height:40px;padding:0 12px;font-size:14px;background:#ffffff14;color:var(--ink);border:1px solid #ffffff26;border-radius:8px}
+.opt.on{background:var(--brass);color:#1b1206;border-color:var(--brass)}
+#fx{margin:8px 0 0;padding:0 0 0 18px;font-size:14px;color:var(--dim)}#fx li{margin:2px 0}
+#ammo.sm i{width:5px;height:20px}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.big{font-size:24px}#tr .lbl{display:none}}
 </style>
 </head>
@@ -56,22 +65,30 @@ button:disabled{opacity:.55;cursor:wait}button:focus-visible{outline:3px solid #
 <div id="cross"></div>
 <div class="hud" id="tl"><div class="lbl">점수</div><div class="big" id="score">0</div><div class="lbl" id="acc">명중 0 / 발사 0</div></div>
 <div class="hud" id="tr"><div class="lbl">남은 시간</div><div class="big" id="time">60</div><div class="lbl" id="wind">바람 0.0 m/s</div></div>
-<div class="hud" id="br"><div class="lbl" id="mag">탄창 5 / 5</div><div id="ammo"></div></div>
+<div class="hud" id="br"><div class="lbl" id="wpn"></div><div class="lbl" id="mag">탄창 5 / 5</div><div id="ammo"></div></div>
 <div class="hud" id="bc"><div id="status" class="lbl"></div><div id="breath"><b></b></div></div>
 <div id="pop"></div>
-<div id="touch"><button id="tFire">발사</button><button id="tScope" class="alt">스코프</button><button id="tReload" class="alt">장전</button></div>
+<div id="touch"><button id="tFire">발사</button><button id="tScope" class="alt">스코프</button><button id="tReload" class="alt">장전</button><button id="tSwap" class="alt">교체</button></div>
 
 <div class="card" id="start"><div>
   <h1>저격 사격장</h1>
-  <p>60초 안에 100~450m 철판 표적을 최대한 많이 맞혀. 총알은 날아가면서 떨어지고 바람에 밀려. 100m에 영점이 맞춰져 있으니 멀수록 십자선 아래 점을 표적에 맞춰서 쏴.</p>
-  <div class="keys">
-    <b>마우스</b><span>조준</span>
-    <b>좌클릭</b><span>발사 (쏠 때마다 볼트를 당겨 탄피를 빼고 다음 탄 장전, 약 1.4초)</span>
-    <b>우클릭</b><span>스코프 켜기/끄기 · 휠로 배율 조절</span>
-    <b>Shift</b><span>숨 참기 (스코프 흔들림 감소, 최대 4초)</span>
-    <b>R</b><span>재장전 (빈 만큼 한 발씩 밀어 넣음 · 장전 중 발사 버튼을 누르면 그만 넣고 볼트 닫음)</span>
+  <div class="cols">
+    <div>
+      <p>60초 안에 철판 표적을 최대한 많이 맞혀. 저격총은 100~450m, 권총은 15~40m 표적용이야. 총알은 떨어지고 바람에 밀려. 저격총 영점은 100m라서 멀수록 십자선 아래 점으로 조준해.</p>
+      <div class="keys">
+        <b>마우스</b><span>조준</span>
+        <b>좌클릭</b><span>발사</span>
+        <b>우클릭</b><span>스코프·조준 켜기/끄기 · 휠로 배율</span>
+        <b>Shift</b><span>숨 참기 (흔들림 감소, 최대 4초)</span>
+        <b>R</b><span>재장전 (저격총은 한 발씩, 발사 버튼으로 중단)</span>
+        <b>1 · 2 · Q</b><span>저격총 / 권총 교체</span>
+      </div>
+    </div>
+    <div id="loadoutHome">
+      <div id="loadout"><h2>저격총 장비</h2><div id="slots"></div><ul id="fx"></ul></div>
+    </div>
   </div>
-  <button id="go" disabled>총 불러오는 중…</button>
+  <button id="go" disabled style="margin-top:14px">총 불러오는 중…</button>
   <p class="lbl" id="best" style="margin:12px 0 0"></p>
 </div></div>
 <div class="card" id="over" style="display:none"><div>
@@ -82,7 +99,8 @@ button:disabled{opacity:.55;cursor:wait}button:focus-visible{outline:3px solid #
     <div><span class="lbl">최장 명중</span><b id="oLong">-</b></div>
     <div><span class="lbl">정중앙 명중</span><b id="oCenter">0</b></div>
   </div>
-  <button id="again">다시 하기</button>
+  <div id="loadoutOver"></div>
+  <button id="again" style="margin-top:14px">다시 하기</button>
   <p class="lbl" id="oBest" style="margin:12px 0 0"></p>
 </div></div>
 
@@ -111,8 +129,12 @@ const hasGL = () => { try { const c = document.createElement('canvas'); return !
 game: {
 if (!hasGL()) { showProblem('이 화면에선 3D가 꺼져 있어', '이 미리보기에서는 3D 그래픽(WebGL)을 쓸 수 없어서 게임을 띄울 수 없어. 크롬, 엣지, 사파리 같은 브라우저에서 링크를 열면 바로 플레이할 수 있어.'); break game; }
 const $ = id => document.getElementById(id);
-const ROUND = 60, MAG = 5, V0 = 900, G = 9.81, ZERO = 100, CYCLE = 1.35, T_OPEN = .6, T_RND = .5, T_CLOSE = .75;
-const ZERO_ANGLE = G * ZERO / (2 * V0 * V0);          // barrel tilts up so the bullet crosses the sight line at 100 m
+const ROUND = 60, G = 9.81, CYCLE = 1.35, T_OPEN = .6, T_RND = .5, T_CLOSE = .75;
+// weapons: muzzle velocity (m/s), zero distance (m), magazine size
+const WPN = {rifle: {name: '저격총', v0: 900, zero: 100, mag: 5, ammo: 5}, pistol: {name: '권총', v0: 375, zero: 25, mag: 17, ammo: 17}};
+for (const w of Object.values(WPN)) w.zeroAngle = G * w.zero / (2 * w.v0 * w.v0);   // barrel tilt so the bullet crosses the sight line at the zero
+// rifle stats derived from the chosen attachments (applyLoadout)
+const ST = {recoil: 1, flash: true, quiet: false, loud: false, v0: 1, zMin: 2.5, zMax: 14, zStart: 6, reticle: 'mil', keepAim: false, rnd: T_RND, sway: 1, aimSpeed: 14};
 const TOUCH = matchMedia('(pointer:coarse)').matches;
 
 // ---------- renderer / scene
@@ -199,7 +221,8 @@ shape.moveTo(-.33, -1.15); shape.lineTo(.33, -1.15); shape.lineTo(.33, -.52); sh
 shape.lineTo(.07, -.36); shape.lineTo(.07, -.31); shape.absarc(0, -.17, .15, -Math.PI / 2 + .48, Math.PI * 1.5 - .48, false);
 shape.lineTo(-.07, -.36); shape.lineTo(-.2, -.36); shape.lineTo(-.33, -.52); shape.closePath();
 const plateGeo = new THREE.ExtrudeGeometry(shape, {depth: .02, bevelEnabled: false});
-const LAYOUT = [{d: 100, x: -7, y: .5}, {d: 150, x: -2, y: 1, move: 5}, {d: 200, x: 9, y: 1.8}, {d: 300, x: -16, y: 3.2}, {d: 450, x: 18, y: 5.5}];
+const LAYOUT = [{d: 100, x: -7, y: .5}, {d: 150, x: -2, y: 1, move: 5}, {d: 200, x: 9, y: 1.8}, {d: 300, x: -16, y: 3.2}, {d: 450, x: 18, y: 5.5},
+  {d: 15, x: 4, y: 0}, {d: 25, x: -5, y: 0}, {d: 40, x: 7, y: .3}];   // the last three are pistol range
 const targets = [], plates = [], dirt = [];
 function sign(text) {
   return new THREE.Mesh(new THREE.PlaneGeometry(1.6, .8), new THREE.MeshStandardMaterial({roughness: .9, map: canvasTex(256, 128, (g, w, h) => {
@@ -218,7 +241,7 @@ for (const L of LAYOUT) {
   const zone = new THREE.Mesh(new THREE.PlaneGeometry(.24, .34), zoneMat); zone.position.set(0, -.68, .021); plate.add(zone);
   const s = sign(L.d + 'm'); s.position.set(L.x < 0 ? 1.6 : -1.6, .9, .2); grp.add(s);
   const sp = new THREE.Mesh(new THREE.BoxGeometry(.06, .9, .06), postMat); sp.position.set(s.position.x, .45, .15); grp.add(sp);
-  if (!L.move) { const berm = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), bermMat);
+  if (!L.move && L.d >= 50) { const berm = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), bermMat);
     berm.scale.set(3.4, 1.6, 2.2); berm.position.set(0, 0, -4.5); grp.add(berm); dirt.push(berm); }
   const t = {...L, grp, hinge, plate, ang: 0, vel: 0, holes: [], x0: L.x};
   plate.userData.t = t; targets.push(t); plates.push(plate);
@@ -234,46 +257,73 @@ const flagBase = flagGeo.attributes.position.array.slice();
 const rifle = new THREE.Group(); camera.add(rifle);
 const RIFLE_BASE = new THREE.Vector3(.2, -.45, -.4);
 rifle.position.copy(RIFLE_BASE);
-// rifle = rifle_mesh.json (geometry) + tex/*.png (colour, normal, roughness, metalness per part)
-const RIFLE_MATS = {stock: [0, .85], rubber: [0, .95], metal: [.7, .45], scope: [.5, .35], steel: [.9, .3], lens: [.9, .08]};
+const pistol = new THREE.Group(); pistol.visible = false; camera.add(pistol);
+// models = *_mesh.json (geometry) + tex/*.png (colour, normal, roughness, metalness per material)
+const MAT_PBR = {stock: [0, .85], rubber: [0, .95], metal: [.7, .45], scope: [.5, .35], steel: [.9, .3], lens: [.9, .08],
+  ptan: [0, .72], pgrip: [0, .86], pslide: [.6, .44], pblack: [0, .58], psteel: [.9, .34]};
 const texLoader = new THREE.TextureLoader();
 const b64 = (s, T) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new T(u.buffer); };
-let texDone = 0; const TEX_TOTAL = 24, texCache = {};
-const A = {};                      // animation anchors on the rifle (bolt knob, port, grip, muzzle…)
-let boltPivot = null, portStrip = null;
+let texDone = 0; const texCache = {}, matCache = {};
+const A = {}, PA = {};             // animation anchors on the rifle and on the pistol
+const rifleParts = {}, attach = {}; // rifle meshes by name; attachment groups by id
+let boltPivot = null, portStrip = null, slideGrp = null, magGrp = null, pistolMeta = null;
 function tex(name, srgb) {
   return texCache[name] ||= new Promise(res => texLoader.load(`tex/${name}.png`, t => {
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    $('go').textContent = `총 불러오는 중… 텍스처 ${++texDone} / ${TEX_TOTAL}`; res(t);
+    $('go').textContent = `총 불러오는 중… 텍스처 ${++texDone}장`; res(t);
   }, undefined, () => res(null)));
 }
+function material(m) {
+  return matCache[m] ||= (async () => {
+    const [color, normal, rough, metal] = await Promise.all([tex(m + '_color', true), tex(m + '_normal'), tex(m + '_roughness'), tex(m + '_metalness')]);
+    const [mt, rf] = MAT_PBR[m] || [0, .8];
+    return new THREE.MeshStandardMaterial({map: color, normalMap: normal, roughnessMap: rough, metalnessMap: metal,
+      roughness: rough ? 1 : rf, metalness: metal ? 1 : mt, envMapIntensity: 1.4});
+  })();
+}
+async function loadMeshes(url) {
+  const data = await (await fetch(url)).json();
+  const meshes = await Promise.all(data.parts.map(async p => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(b64(p.pos, Float32Array), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(b64(p.nrm, Float32Array), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(b64(p.uv, Float32Array), 2));
+    g.setIndex(new THREE.BufferAttribute(b64(p.idx, Uint32Array), 1));
+    const mesh = new THREE.Mesh(g, await material(p.mat)); mesh.name = p.name; mesh.frustumCulled = false; return mesh;
+  }));
+  return {meshes, meta: data.meta};
+}
+const anchor = (pt, parent, dy = 0) => { const o = new THREE.Object3D(); o.position.set(pt[0], pt[1] - dy, pt[2]); parent.add(o); return o; };
 (async () => {
   try {
     $('go').textContent = '총 불러오는 중… 모델';
-    const data = await (await fetch('rifle_mesh.json')).json();
+    const [rf, at, ps] = await Promise.all([loadMeshes('rifle_mesh.json'), loadMeshes('attach_mesh.json').catch(() => ({meshes: []})), loadMeshes('pistol_mesh.json').catch(() => null)]);
     const m = new THREE.Group(); m.rotation.y = Math.PI / 2;
-    const meta = data.meta, axisY = meta.axis[1];
+    const meta = rf.meta, axisY = meta.axis[1];
     boltPivot = new THREE.Group(); boltPivot.position.y = axisY; m.add(boltPivot);   // bolt turns and slides on the bore axis
-    await Promise.all(data.parts.map(async p => {
-      const [color, normal, rough, metal] = await Promise.all([tex(p.mat + '_color', true), tex(p.mat + '_normal'), tex(p.mat + '_roughness'), tex(p.mat + '_metalness')]);
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(b64(p.pos, Float32Array), 3));
-      g.setAttribute('normal', new THREE.BufferAttribute(b64(p.nrm, Float32Array), 3));
-      g.setAttribute('uv', new THREE.BufferAttribute(b64(p.uv, Float32Array), 2));
-      g.setIndex(new THREE.BufferAttribute(b64(p.idx, Uint32Array), 1));
-      const [mt, rf] = RIFLE_MATS[p.mat] || [0, .8];
-      const mat = new THREE.MeshStandardMaterial({map: color, normalMap: normal, roughnessMap: rough, metalnessMap: metal,
-        roughness: rough ? 1 : rf, metalness: metal ? 1 : mt, envMapIntensity: 1.4});
-      const mesh = new THREE.Mesh(g, mat); mesh.name = p.name; mesh.frustumCulled = false;
-      if (p.name === 'BoltHandle' || p.name === 'BoltBody') { mesh.position.y = -axisY; boltPivot.add(mesh); } else m.add(mesh);
-      if (p.name === 'BoltPort') portStrip = mesh;
-    }));
-    const anchor = (pt, parent, dy = 0) => { const o = new THREE.Object3D(); o.position.set(pt[0], pt[1] - dy, pt[2]); parent.add(o); return o; };
+    for (const mesh of rf.meshes) {
+      rifleParts[mesh.name] = mesh;
+      if (mesh.name === 'BoltHandle' || mesh.name === 'BoltBody') { mesh.position.y = -axisY; boltPivot.add(mesh); } else m.add(mesh);
+      if (mesh.name === 'BoltPort') portStrip = mesh;
+    }
+    for (const mesh of at.meshes) {                 // "muzzle_suppressor/metal" -> group "muzzle_suppressor"
+      const id = mesh.name.split('/')[0];
+      if (!attach[id]) { attach[id] = new THREE.Group(); attach[id].visible = false; m.add(attach[id]); }
+      attach[id].add(mesh);
+    }
     A.knob = anchor(meta.knob, boltPivot, axisY);
     for (const k of ['port', 'load', 'grip', 'fore', 'muzzle']) A[k] = anchor(meta[k], m);
     A.muzzle.add(muzzleFlash);
-    rifle.add(m); ready();
-  } catch (e) { $('go').textContent = '총 모델 없이 시작'; ready(); }
+    rifle.add(m);
+    if (ps) {                                       // pistol: slide and magazine move on their own
+      const pm = new THREE.Group(); pm.rotation.y = Math.PI / 2;
+      slideGrp = new THREE.Group(); magGrp = new THREE.Group(); pm.add(slideGrp, magGrp);
+      for (const mesh of ps.meshes) (mesh.name === 'Slide' ? slideGrp : mesh.name === 'Magazine' ? magGrp : pm).add(mesh);
+      for (const k of ['muzzle', 'port', 'grip', 'support', 'magwell']) PA[k] = anchor(ps.meta[k], pm);
+      pistolMeta = ps.meta; pistol.add(pm);
+    }
+    applyLoadout(); ready();
+  } catch (e) { console.error(e); $('go').textContent = '총 모델 없이 시작'; ready(); }
 })();
 function ready() { $('go').disabled = false; if ($('go').textContent.startsWith('총 불')) $('go').textContent = '사격 시작'; }
 
@@ -297,19 +347,19 @@ const cartridge = new THREE.Group();
   const b = new THREE.Mesh(new THREE.ConeGeometry(.0055, .024, 10), copperMat); b.position.y = .038;
   cartridge.add(c, b); cartridge.rotation.z = Math.PI / 2; cartridge.position.set(0, 0, 0); cartridge.visible = false; armR.pinch.add(cartridge); }
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
-const ELBOW_R = V3(.55, -.75, .12), ELBOW_L = V3(-.3, -.78, .05);
+const ELBOW_R = V3(.55, -.75, .12), ELBOW_L = V3(-.3, -.78, .05), ELBOW_PR = V3(.34, -.6, .3), ELBOW_PL = V3(-.36, -.62, .25);
 const PALM = {grip: V3(-1, .15, .1), knob: V3(-.55, .35, -.6), pinch: V3(-.45, -.75, -.3), support: V3(.25, 1, .1)};
 function eject() {
-  if (!A.port) return;
-  const c = new THREE.Mesh(casingGeo, brassMat); A.port.getWorldPosition(c.position); c.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+  const port = S.shown === 'pistol' ? PA.port : A.port; if (!port) return;
+  const c = new THREE.Mesh(casingGeo, brassMat); port.getWorldPosition(c.position); if (S.shown === 'pistol') c.scale.setScalar(.45); c.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
   const q = camera.quaternion, v = new THREE.Vector3(2.1 + Math.random() * .6, 1.5 + Math.random() * .5, .5 + Math.random() * .4).applyQuaternion(q);
   c.userData = {v, w: new THREE.Vector3(Math.random() * 30 - 15, Math.random() * 30 - 15, 25), t: 0}; scene.add(c); casings.push(c);
   sfx.tink(.55);
 }
 const tracerMat = new THREE.SpriteMaterial({color: 0xffd9a0, transparent: true, opacity: .9, fog: false, depthWrite: false});
-function puff(p, big) {
+function puff(p, big, k) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({map: dustTex, transparent: true, depthWrite: false}));
-  s.position.copy(p); s.userData = {t: 0, k: big ? 2.2 : 1}; scene.add(s); puffs.push(s);
+  s.position.copy(p); s.userData = {t: 0, k: k || (big ? 2.2 : 1)}; scene.add(s); puffs.push(s);
 }
 
 // ---------- audio (synthesised)
@@ -331,7 +381,11 @@ function tone(at, freq, dur, gain) {
   o.connect(g).connect(actx.destination); o.start(at); o.stop(at + dur);
 }
 const sfx = {
-  shot() { if (!actx) return; const t = actx.currentTime; noise(t, .9, 5200, .9); noise(t, .25, 900, .8); tone(t, 55, .25, .6); noise(t + .25, 1.4, 700, .12); },
+  shot(kind) { if (!actx) return; const t = actx.currentTime;
+    if (kind === 'quiet') { noise(t, .24, 1500, .32); noise(t, .07, 4200, .14, 'bandpass'); tone(t, 85, .1, .14); noise(t + .04, .25, 600, .05); return; }
+    if (kind === 'pistol') { noise(t, .3, 6500, .7); noise(t, .12, 1400, .6); tone(t, 95, .12, .4); noise(t + .1, .6, 900, .07); return; }
+    const k = kind === 'loud' ? 1.25 : 1;
+    noise(t, .9, 5200, .9 * k); noise(t, .25, 900, .8 * k); tone(t, 55, .25, .6 * k); noise(t + .25, 1.4, 700, .12 * k); },
   ding(d) { if (!actx) return; const t = actx.currentTime + d / 343, k = 1 / (1 + d / 160); [1180, 1795, 2710, 3580].forEach((f, i) => tone(t, f, .7 - i * .12, .22 * k)); },
   click(delay = 0, f = 3200) { if (!actx) return; noise(actx.currentTime + delay, .05, f, .35, 'bandpass'); },
   bolt(f) { if (!actx) return; const t = actx.currentTime; noise(t, .07, f, .5, 'bandpass'); noise(t + .015, .05, f * .45, .35); },
@@ -342,23 +396,26 @@ const sfx = {
 
 // ---------- state
 const S = {state: 'menu', time: ROUND, score: 0, shots: 0, hits: 0, center: 0, longest: 0,
-  ammo: MAG, cycle: 0, reload: 0, scoped: false, zoom: 6, breath: 4, tired: 0, holding: false,
+  ammo: 5, weapon: 'rifle', shown: 'rifle', aimBlend: 0, cycle: 0, reload: 0, scoped: false, zoom: 6, breath: 4, tired: 0, holding: false,
   yaw: 0, pitch: 0, recoil: 0, wind: 0, windBase: 0, t: 0, scopeOut: false, aim: false, punch: 0};
 const anim = {kind: null, t: 0, n: 0, loaded: 0, done: new Set(), pose: 0, rpose: 0};
 const bolt = {lift: 0, slide: 0}, hand = {K: 0, P: 0, L: 0, push: 0};
+const pst = {slide: 0, mag: 0, lock: false, left: 0, well: 0, tilt: 0, swap: 0};   // pistol slide / magazine / left hand, weapon swap dip
 S.anim = anim;   // exposed with S (window.game) for automated checks
 const ss = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 const once = (key, cond, fn) => { if (cond && !anim.done.has(key)) { anim.done.add(key); fn(); } };
 function startAnim(kind) { anim.kind = kind; anim.t = 0; anim.loaded = 0; anim.done.clear(); }
-function endAnim() { anim.kind = null; anim.pose = anim.rpose = 0; bolt.lift = bolt.slide = 0; hand.K = hand.P = hand.L = hand.push = 0; S.cycle = 0; S.reload = 0; S.scopeOut = false; cartridge.visible = false; }
+function endAnim() { pst.slide = pst.lock ? 1 : 0; pst.mag = pst.left = pst.well = pst.tilt = pst.swap = 0; anim.kind = null; anim.pose = anim.rpose = 0; bolt.lift = bolt.slide = 0; hand.K = hand.P = hand.L = hand.push = 0; S.cycle = 0; S.reload = 0; S.scopeOut = false; cartridge.visible = false; }
 window.game = S;
 let best = 0; try { best = +localStorage.getItem('sniperBest') || 0; } catch (e) {}
 const showBest = () => { const txt = best ? `최고 점수 ${best}` : ''; $('best').textContent = txt; $('oBest').textContent = txt; };
 showBest();
 
 function reset() {
-  Object.assign(S, {time: ROUND, score: 0, shots: 0, hits: 0, center: 0, longest: 0, ammo: MAG, cycle: 0, reload: 0,
+  WPN.rifle.ammo = WPN.rifle.mag; WPN.pistol.ammo = WPN.pistol.mag; pst.lock = false; showWeapon('rifle');
+  Object.assign(S, {time: ROUND, score: 0, shots: 0, hits: 0, center: 0, longest: 0, ammo: WPN.rifle.mag, weapon: 'rifle', zoom: ST.zStart, cycle: 0, reload: 0,
     scoped: false, breath: 4, tired: 0, yaw: 0, pitch: 0, recoil: 0, windBase: (Math.random() * 2 - 1) * 4});
+  buildAmmo();
   for (const t of targets) { t.ang = t.vel = 0; t.holes.forEach(h => t.plate.remove(h)); t.holes = []; }
   endAnim();
 }
@@ -370,11 +427,64 @@ function endRound() {
   if (S.score > best) { best = S.score; try { localStorage.setItem('sniperBest', best); } catch (e) {} $('ovTitle').textContent = '최고 기록 경신!'; } else $('ovTitle').textContent = '사격 종료';
   $('oScore').textContent = S.score; $('oAcc').textContent = S.shots ? Math.round(S.hits / S.shots * 100) + '%' : '0%';
   $('oLong').textContent = S.longest ? S.longest + 'm' : '-'; $('oCenter').textContent = S.center;
-  showBest(); $('over').style.display = 'grid'; try { document.exitPointerLock(); } catch (e) {}
+  $('loadoutOver').appendChild($('loadout')); showBest(); $('over').style.display = 'grid'; try { document.exitPointerLock(); } catch (e) {}
+}
+
+// ---------- loadout: attachment choices change the rifle's look and its numbers
+const OPTS = {
+  muzzle: ['총구', {none: ['없음', ''], suppressor: ['소음기', '소음기: 총소리와 화염이 거의 없어짐. 대신 탄속이 8% 줄어 더 많이 떨어짐'],
+    compensator: ['보정기', '보정기: 반동 50% 감소. 총소리는 더 큼'], flash_hider: ['소염기', '소염기: 총구 화염 없음, 반동 15% 감소']}],
+  scope: ['조준경', {std: ['가변 스코프', '가변 스코프: 6~32배'], long: ['고배율 스코프', '고배율 스코프: 11~50배. 먼 표적이 크게 보이지만 흔들림도 크게 보임'],
+    reddot: ['레드닷', '레드닷: 2.8배 고정. 볼트를 당기는 동안에도 조준이 풀리지 않음']}],
+  mag: ['탄창', {std: ['기본 5발', ''], extended: ['확장 10발', '확장 탄창: 10발'], quick: ['퀵 탄창', '퀵 탄창: 5발, 한 발 넣는 시간 40% 단축']}],
+  stock: ['개머리판', {none: ['없음', ''], cheekpad: ['칙패드', '칙패드: 조준 흔들림 30% 감소']}],
+  support: ['받침', {none: ['없음', ''], bipod: ['양각대', '양각대: 조준 흔들림 50% 감소. 스코프 켜는 속도는 절반']}],
+};
+const LO = {muzzle: 'none', scope: 'std', mag: 'std', stock: 'none', support: 'none'};
+try { const saved = JSON.parse(localStorage.getItem('sniperLoadout') || '{}'); for (const k in LO) if (OPTS[k][1][saved[k]]) LO[k] = saved[k]; } catch (e) {}
+S.loadout = LO;
+function applyLoadout() {
+  ST.recoil = {none: 1, suppressor: .85, compensator: .5, flash_hider: .85}[LO.muzzle];
+  ST.flash = LO.muzzle === 'none' || LO.muzzle === 'compensator'; ST.quiet = LO.muzzle === 'suppressor'; ST.loud = LO.muzzle === 'compensator';
+  ST.v0 = ST.quiet ? .92 : 1;
+  [ST.zMin, ST.zMax, ST.zStart] = {std: [2.5, 14, 6], long: [1.6, 7, 3.5], reddot: [28, 28, 28]}[LO.scope];
+  ST.reticle = LO.scope === 'reddot' ? 'dot' : 'mil'; ST.keepAim = LO.scope === 'reddot';
+  WPN.rifle.mag = LO.mag === 'extended' ? 10 : 5; ST.rnd = LO.mag === 'quick' ? .3 : T_RND;
+  ST.sway = (LO.stock === 'cheekpad' ? .7 : 1) * (LO.support === 'bipod' ? .5 : 1); ST.aimSpeed = LO.support === 'bipod' ? 7 : 14;
+  S.zoom = ST.zStart;
+  const on = new Set(['muzzle_' + LO.muzzle, 'scope_' + LO.scope, 'mag_' + LO.mag, LO.stock === 'cheekpad' ? 'stock_cheekpad' : '', LO.support === 'bipod' ? 'bipod' : '']);
+  for (const id in attach) attach[id].visible = on.has(id);
+  for (const n of ['Scope', 'Lens', 'ScopeRings']) if (rifleParts[n]) rifleParts[n].visible = LO.scope === 'std';
+  if (S.state !== 'play') { WPN.rifle.ammo = WPN.rifle.mag; if (S.weapon === 'rifle') S.ammo = WPN.rifle.mag; buildAmmo(); }
+  try { localStorage.setItem('sniperLoadout', JSON.stringify(LO)); } catch (e) {}
+  const slots = $('slots'); slots.replaceChildren();
+  for (const k in OPTS) {
+    const row = document.createElement('div'); row.className = 'slot';
+    const lab = document.createElement('span'); lab.textContent = OPTS[k][0]; row.append(lab);
+    for (const id in OPTS[k][1]) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'opt' + (LO[k] === id ? ' on' : ''); b.textContent = OPTS[k][1][id][0];
+      b.setAttribute('aria-pressed', LO[k] === id); b.dataset.slot = k; b.dataset.id = id;
+      b.onclick = () => { LO[k] = id; applyLoadout(); }; row.append(b);
+    }
+    slots.append(row);
+  }
+  const fx = $('fx'); fx.replaceChildren();
+  for (const k in OPTS) { const t = OPTS[k][1][LO[k]][1]; if (t) { const li = document.createElement('li'); li.textContent = t; fx.append(li); } }
+  if (!fx.children.length) { const li = document.createElement('li'); li.textContent = '부착물 없음: 기본 성능'; fx.append(li); }
+}
+function showWeapon(w) {           // which model is in the hands right now
+  S.shown = w; rifle.visible = w === 'rifle'; pistol.visible = w === 'pistol';
+  const mz = (w === 'pistol' ? PA : A).muzzle; if (mz) { mz.add(muzzleFlash); muzzleFlash.scale.setScalar(w === 'pistol' ? .24 : .42); }
+}
+function switchWeapon(w) {
+  if (S.state !== 'play' || anim.kind) return;
+  w = w || (S.weapon === 'rifle' ? 'pistol' : 'rifle');
+  if (w === S.weapon || (w === 'pistol' && !pistolMeta)) return;
+  S.scoped = false; anim.next = w; startAnim('swap'); sfx.click(0, 900);
 }
 
 // ---------- input
-const fovNow = () => S.aim ? S.zoom : 70;
+const fovNow = () => !S.aim ? 70 : S.shown === 'pistol' ? 50 : S.zoom;
 function look(dx, dy) {
   if (S.state !== 'play') return;
   const k = .0021 * (camera.fov / 70);
@@ -387,10 +497,11 @@ renderer.domElement.addEventListener('mousedown', e => {
   if (e.button === 0) fire(); else if (e.button === 2) toggleScope();
 });
 addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('wheel', e => { if (S.scoped) S.zoom = Math.max(2.5, Math.min(14, S.zoom * (e.deltaY > 0 ? 1.15 : 1 / 1.15))); }, {passive: true});
+addEventListener('wheel', e => { if (S.scoped && S.weapon === 'rifle') S.zoom = Math.max(ST.zMin, Math.min(ST.zMax, S.zoom * (e.deltaY > 0 ? 1.15 : 1 / 1.15))); }, {passive: true});
 addEventListener('keydown', e => {
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') S.holding = true;
   if (e.code === 'KeyR') reload();
+  if (e.code === 'Digit1') switchWeapon('rifle'); if (e.code === 'Digit2') switchWeapon('pistol'); if (e.code === 'KeyQ') switchWeapon();
   if (e.code === 'Space' && S.state === 'play') { e.preventDefault(); fire(); }
 });
 addEventListener('keyup', e => { if (e.code.startsWith('Shift')) S.holding = false; });
@@ -398,28 +509,52 @@ let lastTouch = null;
 view.addEventListener('touchstart', e => { lastTouch = e.touches[0]; }, {passive: true});
 view.addEventListener('touchmove', e => { const t = e.touches[0]; if (lastTouch) look((t.clientX - lastTouch.clientX) * 1.6, (t.clientY - lastTouch.clientY) * 1.6); lastTouch = t; }, {passive: true});
 if (TOUCH) { $('touch').style.display = 'flex';
-  $('tFire').onclick = () => fire(); $('tScope').onclick = () => toggleScope(); $('tReload').onclick = () => reload();
+  $('tFire').onclick = () => fire(); $('tScope').onclick = () => toggleScope(); $('tReload').onclick = () => reload(); $('tSwap').onclick = () => switchWeapon();
   $('tScope').addEventListener('touchstart', () => { S.holding = S.scoped; }, {passive: true}); }
 
 function toggleScope() { if (S.state === 'play' && !S.reload) { S.scoped = !S.scoped; sfx.click(0, 1400); } }
 function reload() {
-  if (S.state !== 'play' || anim.kind || S.ammo === MAG) return;
-  S.scoped = false; S.reload = 1; anim.n = MAG - S.ammo; startAnim('reload');
+  const mag = WPN[S.weapon].mag;
+  if (S.state !== 'play' || anim.kind || S.ammo === mag) return;
+  if (S.weapon === 'pistol') { S.reload = 1; startAnim('preload'); return; }
+  S.scoped = false; S.reload = 1; anim.n = mag - S.ammo; startAnim('reload');
 }
 // one frame of the bolt-cycle or reload animation: drives bolt, right hand, rifle pose, sounds
 function stepAnim(dt) {
   if (!anim.kind) return;
   const t = anim.t += dt;
+  if (anim.kind === 'swap') {                         // lower the gun, change it out of view, raise the other
+    pst.swap = Math.sin(Math.min(1, t / .5) * Math.PI); S.scopeOut = true;
+    once('swap', t > .25, () => { WPN[S.weapon].ammo = S.ammo; S.weapon = anim.next; S.ammo = WPN[S.weapon].ammo; showWeapon(S.weapon); buildAmmo(); });
+    if (t >= .5) endAnim();
+    return;
+  }
+  if (anim.kind === 'pshot') {                        // pistol: slide snaps back, throws the case, returns (or locks open when empty)
+    pst.slide = S.ammo === 0 ? Math.min(1, t / .045) : t < .045 ? t / .045 : Math.max(0, 1 - (t - .045) / .075);
+    once('eject', t > .04, eject); S.cycle = Math.max(0, .15 - t);
+    if (t >= .15) { pst.lock = S.ammo === 0; endAnim(); }
+    return;
+  }
+  if (anim.kind === 'preload') {                      // pistol: drop the magazine, seat a fresh one, release the slide
+    S.scopeOut = true; S.reload = Math.max(.01, 1.5 - t); pst.tilt = ss(0, .25, t) - ss(1.2, 1.5, t);
+    pst.left = t < .5 ? ss(0, .3, t) : 1 - ss(.5, .64, t); pst.well = ss(.5, .64, t) - ss(1.02, 1.22, t);
+    pst.mag = t < .55 ? ss(.1, .4, t) : 1 - ss(.62, .95, t);
+    once('rel', t > .1, () => sfx.click(0, 2000)); once('seat', t > .95, () => { S.ammo = WPN.pistol.mag; sfx.bolt(1700); });
+    if (pst.lock) once('slide', t > 1.25, () => { pst.lock = false; pst.slide = 0; sfx.slide(2600); });
+    if (t >= 1.5) endAnim();
+    return;
+  }
   if (anim.kind === 'cycle') {
     hand.K = ss(.12, .32, t) - ss(1.08, 1.32, t); hand.P = hand.L = hand.push = 0;
     bolt.lift = ss(.32, .45, t) - ss(.92, 1.05, t); bolt.slide = ss(.45, .62, t) - ss(.7, .88, t);
     anim.pose = ss(.08, .3, t) - ss(1.05, CYCLE, t); anim.rpose = 0;
-    S.scopeOut = t > .1 && t < 1.2;
+    S.scopeOut = !ST.keepAim && t > .1 && t < 1.2;
     once('up', t > .33, () => sfx.bolt(2600)); once('back', t > .46, () => sfx.slide(1500)); once('eject', t > .58, eject);
     once('fwd', t > .71, () => sfx.slide(1900)); once('lock', t > .95, () => sfx.bolt(3300));
     S.cycle = Math.max(0, CYCLE - t); if (t >= CYCLE) endAnim();
     return;
   }
+  const T_RND = ST.rnd, MAG = WPN.rifle.mag;
   const total = T_OPEN + anim.n * T_RND + T_CLOSE; S.scopeOut = true; S.reload = Math.max(.01, total - t);
   anim.rpose = ss(0, .3, t) - ss(total - .3, total, t); anim.pose = 0; cartridge.visible = false;
   if (t < T_OPEN) {                                   // open the bolt
@@ -444,19 +579,24 @@ const fwd = new THREE.Vector3(), up = new THREE.Vector3();
 function fire() {
   if (S.state !== 'play') return;
   if (anim.kind === 'reload') {   // pulling the trigger while loading: finish this round, close the bolt
-    const i = Math.floor((anim.t - T_OPEN) / T_RND); if (i >= 0 && i + 1 < anim.n && S.ammo + (anim.done.has('rnd' + i) ? 0 : 1) > 0) anim.n = i + 1; return; }
+    const i = Math.floor((anim.t - T_OPEN) / ST.rnd); if (i >= 0 && i + 1 < anim.n) anim.n = i + 1; return; }
   if (anim.kind) return;
   if (S.ammo <= 0) { sfx.click(0, 4200); popText('탄창 비었음 · R', '#f3ead9'); return; }
-  S.ammo--; S.shots++; S.cycle = CYCLE; startAnim('cycle');
+  const W = WPN[S.weapon], isP = S.weapon === 'pistol', v0 = W.v0 * (isP ? 1 : ST.v0);
+  S.ammo--; S.shots++;
+  if (isP) startAnim('pshot'); else { S.cycle = CYCLE; startAnim('cycle'); }
   camera.updateMatrixWorld();
   camera.getWorldDirection(fwd); up.set(0, 1, 0).applyQuaternion(camera.quaternion);
-  const v = fwd.clone().multiplyScalar(V0).addScaledVector(up, V0 * ZERO_ANGLE);
+  const v = fwd.clone().multiplyScalar(v0).addScaledVector(up, v0 * W.zeroAngle);
   const tr = new THREE.Sprite(tracerMat); tr.scale.set(.06, .06, 1); scene.add(tr);
   bullets.push({p: camera.getWorldPosition(new THREE.Vector3()), v, life: 0, tr});
-  S.recoil += S.aim ? .035 : .06; S.punch = 1; flash.intensity = 40;
-  muzzleFlash.material.opacity = 1; muzzleFlash.material.rotation = Math.random() * 6.28;
-  if (A.muzzle) { const mp = A.muzzle.getWorldPosition(new THREE.Vector3()); puff(mp, false); }
-  sfx.shot();
+  const showFlash = isP || ST.flash;
+  S.recoil += isP ? .05 : (S.aim ? .035 : .06) * ST.recoil; S.punch = isP ? .6 : ST.recoil; flash.intensity = showFlash ? 40 : 3;
+  if (showFlash) {
+    muzzleFlash.material.opacity = 1; muzzleFlash.material.rotation = Math.random() * 6.28;
+    const mz = (isP ? PA : A).muzzle; if (mz) puff(mz.getWorldPosition(new THREE.Vector3()), false, isP ? .05 : .3);
+  }
+  sfx.shot(isP ? 'pistol' : ST.quiet ? 'quiet' : ST.loud ? 'loud' : '');
 }
 let popTimer = 0;
 function popText(txt, color) { const p = $('pop'); p.textContent = txt; p.style.color = color || ''; p.style.opacity = 1; clearTimeout(popTimer); popTimer = setTimeout(() => p.style.opacity = 0, 1100); }
@@ -496,6 +636,15 @@ function stepBullets(dt) {
 const sc = $('scope'), sg = sc.getContext('2d');
 function drawScope() {
   const W = sc.width = innerWidth * devicePixelRatio, H = sc.height = innerHeight * devicePixelRatio;
+  if (ST.reticle === 'dot') {                         // red dot: open view, a housing ring and a glowing dot
+    const cx = W / 2, cy = H / 2, R = Math.min(W, H) * .56, dp = devicePixelRatio;
+    sg.fillStyle = 'rgba(0,0,0,.42)'; sg.beginPath(); sg.rect(0, 0, W, H); sg.arc(cx, cy, R, 0, Math.PI * 2, true); sg.fill();
+    sg.strokeStyle = '#0b0b0c'; sg.lineWidth = R * .12; sg.beginPath(); sg.arc(cx, cy, R * 1.05, 0, Math.PI * 2); sg.stroke();
+    sg.fillStyle = 'rgba(120,200,255,.05)'; sg.beginPath(); sg.arc(cx, cy, R, 0, Math.PI * 2); sg.fill();
+    const gl = sg.createRadialGradient(cx, cy, 0, cx, cy, 11 * dp); gl.addColorStop(0, 'rgba(255,60,40,1)'); gl.addColorStop(.3, 'rgba(255,40,30,.9)'); gl.addColorStop(1, 'rgba(255,40,30,0)');
+    sg.fillStyle = gl; sg.beginPath(); sg.arc(cx, cy, 11 * dp, 0, Math.PI * 2); sg.fill();
+    return;
+  }
   const R = Math.min(W, H) * .47, cx = W / 2, cy = H / 2;
   sg.fillStyle = '#000'; sg.beginPath(); sg.rect(0, 0, W, H); sg.arc(cx, cy, R, 0, Math.PI * 2, true); sg.fill();
   const vg = sg.createRadialGradient(cx, cy, R * .78, cx, cy, R); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.85)');
@@ -521,15 +670,22 @@ function drawScope() {
 }
 
 // ---------- HUD
-$('ammo').innerHTML = Array.from({length: MAG}, () => '<i></i>').join('');
-const ammoEls = [...$('ammo').children];
+let ammoEls = [];
+function buildAmmo() {
+  const n = WPN[S.weapon].mag, el = $('ammo'); el.replaceChildren(...Array.from({length: n}, () => document.createElement('i')));
+  el.classList.toggle('sm', n > 10); ammoEls = [...el.children];
+}
+buildAmmo();
 function hud() {
   $('score').textContent = S.score; $('acc').textContent = `명중 ${S.hits} / 발사 ${S.shots}`;
   $('time').textContent = Math.ceil(S.time);
   $('wind').textContent = `바람 ${S.wind < -.05 ? '← ' : S.wind > .05 ? '→ ' : ''}${Math.abs(S.wind).toFixed(1)} m/s`;
+  const MAG = WPN[S.weapon].mag, isP = S.weapon === 'pistol';
+  $('wpn').textContent = isP ? '권총 · 1번: 저격총' : '저격총 · 2번: 권총';
   $('mag').textContent = `탄창 ${S.ammo} / ${MAG}`;
   ammoEls.forEach((el, i) => el.classList.toggle('off', i >= S.ammo));
-  $('status').textContent = S.reload ? `한 발씩 장전 중… ${S.ammo} / ${MAG}` : S.cycle > 0 ? '볼트 조작 중…' : S.ammo === 0 ? 'R 키로 재장전' : S.aim ? (S.tired ? '숨이 가쁨…' : 'Shift: 숨 참기') : '우클릭: 스코프';
+  $('status').textContent = anim.kind === 'swap' ? '무기 교체 중…' : S.reload ? (isP ? '탄창 교체 중…' : `한 발씩 장전 중… ${S.ammo} / ${MAG}`) : S.cycle > 0 && !isP ? '볼트 조작 중…'
+    : S.ammo === 0 ? 'R 키로 재장전' : S.aim ? (S.tired ? '숨이 가쁨…' : 'Shift: 숨 참기') : isP ? '우클릭: 조준' : '우클릭: 스코프';
   $('breath').style.display = S.aim ? 'block' : 'none'; $('breath').firstChild.style.width = (S.breath / 4 * 100) + '%';
   $('cross').style.display = S.aim || anim.kind || S.state !== 'play' ? 'none' : 'block';
 }
@@ -552,32 +708,47 @@ renderer.setAnimationLoop(() => {
   }
   S.wind = S.windBase + Math.sin(S.t * .23) * 1.1 + Math.sin(S.t * .71) * .4;
   // sway: figure-eight drift of the reticle, much smaller while holding breath
-  const amp = S.aim ? (S.holding_now ? .00025 : S.tired ? .0038 : .0016) : .0006;
+  const amp = (S.aim ? (S.holding_now ? .00025 : S.tired ? .0038 : .0016) : .0006) * (S.shown === 'pistol' ? 1.3 : ST.sway);
   const swayX = (Math.sin(S.t * .83) + .5 * Math.sin(S.t * 1.91)) * amp, swayY = (Math.sin(S.t * 1.27) * .8 + .4 * Math.sin(S.t * 2.3)) * amp;
   S.recoil *= Math.exp(-dt * 7);
   S.punch *= Math.exp(-dt * 9);
   camera.rotation.set(S.pitch + swayY + S.recoil, S.yaw + swayX, Math.sin(S.t * 55) * S.punch * .006);
-  const tf = fovNow(); camera.fov += (tf - camera.fov) * Math.min(1, dt * 14);
+  const tf = fovNow(); camera.fov += (tf - camera.fov) * Math.min(1, dt * (S.shown === 'pistol' ? 16 : ST.aimSpeed));
   if (Math.abs(camera.fov - tf) < .01) camera.fov = tf;
   camera.updateProjectionMatrix();
   // viewmodel: recoil kick, then the rifle comes up and rolls so the bolt work / loading is in view
   const pc = anim.pose, pr = anim.rpose, kick = S.recoil;
-  rifle.visible = !S.aim || camera.fov > 30;
-  rifle.position.set(RIFLE_BASE.x - pc * .11 - pr * .13, RIFLE_BASE.y + pc * .19 + pr * .2 + Math.sin(S.t * 1.6) * .003, RIFLE_BASE.z - pc * .2 - pr * .2 + kick * 1.6);
-  rifle.rotation.set(kick * 1.5 + pc * .17 + pr * .2, pc * .26 + pr * .3, pc * .6 + pr * .7);
+  rifle.visible = S.shown === 'rifle' && (!S.aim || camera.fov > 30);
+  rifle.position.set(RIFLE_BASE.x - pc * .11 - pr * .13, RIFLE_BASE.y + pc * .19 + pr * .2 + Math.sin(S.t * 1.6) * .003 - pst.swap * .45, RIFLE_BASE.z - pc * .2 - pr * .2 + kick * 1.6);
+  rifle.rotation.set(kick * 1.5 + pc * .17 + pr * .2 - pst.swap * .5, pc * .26 + pr * .3, pc * .6 + pr * .7);
   if (boltPivot) { boltPivot.rotation.x = -bolt.lift * 1.05; boltPivot.position.x = -bolt.slide * .1; if (portStrip) portStrip.visible = bolt.slide < .05 && bolt.lift < .3; }
   muzzleFlash.material.opacity *= Math.exp(-dt * 45);
-  armR.root.visible = armL.root.visible = rifle.visible && !!A.grip;
-  if (armR.root.visible) {
-    camera.updateMatrixWorld(true);
-    const P = k => camera.worldToLocal(A[k].getWorldPosition(new THREE.Vector3()));
+  // pistol: hip position at the right, or raised so the sights sit on the centre line when aiming
+  S.aimBlend += ((S.aim && S.shown === 'pistol' ? 1 : 0) - S.aimBlend) * Math.min(1, dt * 14);
+  if (pistolMeta) {
+    const a = S.aimBlend, sr = pistolMeta.sightRear, bob = Math.sin(S.t * 1.7) * .002;
+    pistol.position.set(.13 * (1 - a), (-.2) * (1 - a) + (-sr[1] - .0015) * a + bob - pst.swap * .4 - pst.tilt * .03, -.42 * (1 - a) + (-.36 + sr[0]) * a + kick * .9);
+    pistol.rotation.set(kick * 3.2 - pst.swap * .7 + pst.tilt * .35, -.05 * (1 - a) + pst.tilt * .25, pst.tilt * .45);
+    slideGrp.position.x = -pst.slide * pistolMeta.slideTravel;
+    const ax = pistolMeta.magAxis, drop = pst.mag * .26; magGrp.position.set(ax[0] * drop, ax[1] * drop, 0); magGrp.visible = pst.mag < .98;
+  }
+  const P = o => camera.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
+  const armsOn = S.shown === 'rifle' ? rifle.visible && !!A.grip : pistol.visible && !!PA.grip;
+  armR.root.visible = armL.root.visible = armsOn;
+  if (armsOn) camera.updateMatrixWorld(true);
+  if (armsOn && S.shown === 'rifle') {
     const wK = hand.K, wP = Math.min(1, hand.P + hand.L), wG = Math.max(0, 1 - wK - wP);
-    const tgt = P('grip').add(V3(.012, -.01, .02));
-    tgt.lerp(P('knob').add(V3(.012, -.012, .016)), hand.K).lerp(V3(.48, -.6, -.22), Math.min(1, hand.P));
-    tgt.lerp(P('load').add(V3(.07 - hand.push * .025, .035 - hand.push * .02, .03)), hand.L);
+    const tgt = P(A.grip).add(V3(.012, -.01, .02));
+    tgt.lerp(P(A.knob).add(V3(.012, -.012, .016)), hand.K).lerp(V3(.48, -.6, -.22), Math.min(1, hand.P));
+    tgt.lerp(P(A.load).add(V3(.07 - hand.push * .025, .035 - hand.push * .02, .03)), hand.L);
     const palm = V3(0, 0, 0).addScaledVector(PALM.grip, wG).addScaledVector(PALM.knob, wK).addScaledVector(PALM.pinch, wP).normalize();
     armR.pose({grip: wG, knob: wK, pinch: wP}); armR.place(tgt, ELBOW_R, palm);
-    armL.pose({support: 1}); armL.place(P('fore').add(V3(-.012, -.045, .01)), ELBOW_L, PALM.support, .045);
+    armL.pose({support: 1}); armL.place(P(A.fore).add(V3(-.012, -.045, .01)), ELBOW_L, PALM.support, .045);
+  } else if (armsOn) {                               // two-handed pistol hold; the left hand does the magazine change
+    armR.pose({pistolR: 1}); armR.place(P(PA.grip).add(V3(.016, -.012, 0)), ELBOW_PR, V3(-1, .05, .1), .034);
+    const ax = pistolMeta.magAxis, well = P(PA.magwell).add(V3(0, -.03 - pst.mag * .2, .02));
+    const tl = P(PA.support).add(V3(-.019, -.006, -.004)).lerp(V3(-.34, -.62, -.2), pst.left).lerp(well, pst.well);
+    armL.pose({pistolL: 1 - pst.well * .5 - pst.left * .5, relax: (pst.well + pst.left) * .5}); armL.place(tl, ELBOW_PL, V3(1, .05, .1).lerp(V3(.2, 1, .1), pst.well).normalize(), .034);
   }
   for (let i = casings.length - 1; i >= 0; i--) { const c = casings[i], u = c.userData; u.t += dt; u.v.y -= G * dt; c.position.addScaledVector(u.v, dt);
     c.rotation.x += u.w.x * dt; c.rotation.y += u.w.y * dt; c.rotation.z += u.w.z * dt; if (u.t > 1.6 || c.position.y < 0) { scene.remove(c); casings.splice(i, 1); } }
@@ -592,7 +763,7 @@ renderer.setAnimationLoop(() => {
   for (let i = 0; i < fp.count; i++) { const x = flagBase[i * 3]; fp.setZ(i, Math.sin(x * 3 - S.t * 7) * .12 * x * sw); fp.setY(i, flagBase[i * 3 + 1] - x * (1 - sw) * .5); }
   fp.needsUpdate = true; flag.rotation.y = S.wind >= 0 ? 0 : Math.PI;
   renderer.render(scene, camera);
-  sc.style.display = S.aim && camera.fov < 30 ? 'block' : 'none';
+  sc.style.display = S.aim && S.shown === 'rifle' && camera.fov < 30 ? 'block' : 'none';
   if (sc.style.display === 'block') drawScope();
   hud();
 });
