@@ -86,7 +86,7 @@ button:disabled{opacity:.55;cursor:wait}button:focus-visible{outline:3px solid #
       <p>60초 안에 철판 표적을 최대한 많이 맞혀. 저격총은 100~450m, 권총은 15~40m 표적용이야. 총알은 떨어지고 바람에 밀려. 저격총 영점은 100m라서 멀수록 십자선 아래 점으로 조준해.</p>
       <div class="keys">
         <b>마우스</b><span>조준</span>
-        <b>좌클릭</b><span>발사</span>
+        <b>좌클릭</b><span>발사 (권총은 누르고 있으면 연사)</span>
         <b>우클릭</b><span>스코프·조준 켜기/끄기 · 휠로 배율</span>
         <b>WASD · Space</b><span>이동 · 점프 (스코프 중엔 천천히)</span>
         <b>Shift</b><span>숨 참기 (흔들림 감소, 최대 4초)</span>
@@ -595,7 +595,7 @@ addEventListener('mousemove', e => { if (document.pointerLockElement || !TOUCH) 
 renderer.domElement.addEventListener('mousedown', e => {
   if (S.state !== 'play') return;
   if (!document.pointerLockElement) lock();
-  if (e.button === 0) fire(); else if (e.button === 2) toggleScope();
+  if (e.button === 0) { S.trigger = true; fire(); } else if (e.button === 2) toggleScope();
 });
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('wheel', e => { if (S.scoped && S.weapon === 'rifle') S.zoom = Math.max(ST.zMin, Math.min(ST.zMax, S.zoom * (e.deltaY > 0 ? 1.15 : 1 / 1.15))); }, {passive: true});
@@ -607,13 +607,14 @@ addEventListener('keydown', e => {
   if (e.code === 'Space' && S.state === 'play') { e.preventDefault(); if (MV.y === 0) MV.vy = 4.2; }
 });
 addEventListener('keyup', e => { delete MV.keys[e.code]; });
-addEventListener('blur', () => { MV.keys = {}; });
+addEventListener('blur', () => { MV.keys = {}; S.trigger = false; });
+addEventListener('mouseup', e => { if (e.button === 0) S.trigger = false; });
 addEventListener('keyup', e => { if (e.code.startsWith('Shift')) S.holding = false; });
 let lastTouch = null;
 view.addEventListener('touchstart', e => { lastTouch = e.touches[0]; }, {passive: true});
 view.addEventListener('touchmove', e => { const t = e.touches[0]; if (lastTouch) look((t.clientX - lastTouch.clientX) * 1.6, (t.clientY - lastTouch.clientY) * 1.6); lastTouch = t; }, {passive: true});
 if (TOUCH) { $('touch').style.display = 'flex';
-  $('tFire').onclick = () => fire(); $('tScope').onclick = () => toggleScope(); $('tReload').onclick = () => reload(); $('tSwap').onclick = () => switchWeapon();
+  $('tFire').onclick = () => fire(); $('tFire').addEventListener('touchstart', () => { S.trigger = true; }, {passive: true}); for (const ev of ['touchend', 'touchcancel']) $('tFire').addEventListener(ev, () => { S.trigger = false; }); $('tScope').onclick = () => toggleScope(); $('tReload').onclick = () => reload(); $('tSwap').onclick = () => switchWeapon();
   $('tScope').addEventListener('touchstart', () => { S.holding = S.scoped; }, {passive: true}); }
 
 // knife: a slash (alternating sides) or a stab; the hit is checked partway through the swing
@@ -701,9 +702,9 @@ function stepAnim(dt) {
     return;
   }
   if (anim.kind === 'pshot') {                        // pistol: slide snaps back, throws the case, returns (or locks open when empty)
-    pst.slide = S.ammo === 0 ? Math.min(1, t / .045) : t < .045 ? t / .045 : Math.max(0, 1 - (t - .045) / .075);
-    once('eject', t > .04, eject); S.cycle = Math.max(0, .15 - t);
-    if (t >= .15) { pst.lock = S.ammo === 0; endAnim(); }
+    pst.slide = S.ammo === 0 ? Math.min(1, t / .045) : t < .045 ? t / .045 : Math.max(0, 1 - (t - .045) / .05);
+    once('eject', t > .04, eject); S.cycle = Math.max(0, .1 - t);
+    if (t >= .1) { pst.lock = S.ammo === 0; endAnim(); }   // 0.1 s per shot: about 600 rounds a minute when the trigger is held
     return;
   }
   if (anim.kind === 'preload') {
@@ -893,6 +894,7 @@ renderer.setAnimationLoop(() => {
   if (playing) {
     S.time -= dt; if (S.time <= 0) { S.time = 0; endRound(); }
     stepAnim(dt);
+    if (S.trigger && S.weapon === 'pistol' && !anim.kind && S.ammo > 0) fire();   // pistol is full-auto: keeps firing while the button is held
     S.aim = S.scoped && !S.scopeOut;
     const holding = S.holding && S.aim && S.breath > 0 && !S.tired;
     if (holding) { S.breath -= dt; if (S.breath <= 0) { S.breath = 0; S.tired = 2.5; } }
