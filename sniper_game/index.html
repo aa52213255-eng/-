@@ -105,6 +105,7 @@ function showProblem(title, text) {
 <script type="module">
 import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {makeArm} from './hands.js';
 window.__booted = true;
 const hasGL = () => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; } };
 game: {
@@ -289,28 +290,15 @@ muzzleFlash.scale.set(.42, .42, 1);
 const brassMat = new THREE.MeshStandardMaterial({color: 0xd0a24a, metalness: 1, roughness: .28});
 const copperMat = new THREE.MeshStandardMaterial({color: 0xb5673a, metalness: 1, roughness: .35});
 const casingGeo = new THREE.CylinderGeometry(.006, .006, .05, 10);
-// arms: sleeve + glove, pointed from a fixed elbow to whatever the hand is holding
-const gloveMat = new THREE.MeshStandardMaterial({color: 0x6b6250, roughness: .9}), sleeveMat = new THREE.MeshStandardMaterial({color: 0x5d5a3e, roughness: 1});
-function makeArm(side) {
-  const g = new THREE.Group();
-  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(.036, .05, .42, 12), sleeveMat); sleeve.position.y = -.27;
-  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(.039, .039, .03, 12), gloveMat); cuff.position.y = -.06;
-  const palm = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), gloveMat); palm.scale.set(.04, .05, .02); palm.position.y = .005;
-  const fingers = new THREE.Group();
-  for (let i = 0; i < 4; i++) {   // four curled fingers: two capsules each
-    const x = (i - 1.5) * .019, a = new THREE.Mesh(new THREE.CapsuleGeometry(.0088, .03, 4, 8), gloveMat), b = new THREE.Mesh(new THREE.CapsuleGeometry(.008, .026, 4, 8), gloveMat);
-    a.position.set(x, .058, .008); a.rotation.x = .55; b.position.set(x, .078, .034); b.rotation.x = 1.75; fingers.add(a, b);
-  }
-  const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(.0095, .035, 4, 8), gloveMat); thumb.position.set(-side * .042, .03, .016); thumb.rotation.set(.5, 0, side * .7);
-  g.add(sleeve, cuff, palm, fingers, thumb); g.traverse(o => o.frustumCulled = false); camera.add(g); return g;
-}
-const armR = makeArm(1), armL = makeArm(-1);
+// arms: jointed gloved hands (hands.js), posed each frame for grip / bolt / loading
+const armR = makeArm(1, camera), armL = makeArm(-1, camera);
 const cartridge = new THREE.Group();
 { const c = new THREE.Mesh(new THREE.CylinderGeometry(.006, .006, .052, 10), brassMat);
   const b = new THREE.Mesh(new THREE.ConeGeometry(.0055, .024, 10), copperMat); b.position.y = .038;
-  cartridge.add(c, b); cartridge.rotation.z = Math.PI / 2; cartridge.position.set(0, .07, .04); cartridge.visible = false; armR.add(cartridge); }
-const Y_AXIS = new THREE.Vector3(0, 1, 0), tmpDir = new THREE.Vector3();
-function placeArm(arm, target, elbow) { tmpDir.subVectors(target, elbow).normalize(); arm.position.copy(target).addScaledVector(tmpDir, -.035); arm.quaternion.setFromUnitVectors(Y_AXIS, tmpDir); }
+  cartridge.add(c, b); cartridge.rotation.z = Math.PI / 2; cartridge.position.set(0, 0, 0); cartridge.visible = false; armR.pinch.add(cartridge); }
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const ELBOW_R = V3(.55, -.75, .12), ELBOW_L = V3(-.3, -.78, .05);
+const PALM = {grip: V3(-1, .15, .1), knob: V3(-.55, .35, -.6), pinch: V3(-.45, -.75, -.3), support: V3(.25, 1, .1)};
 function eject() {
   if (!A.port) return;
   const c = new THREE.Mesh(casingGeo, brassMat); A.port.getWorldPosition(c.position); c.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
@@ -358,6 +346,7 @@ const S = {state: 'menu', time: ROUND, score: 0, shots: 0, hits: 0, center: 0, l
   yaw: 0, pitch: 0, recoil: 0, wind: 0, windBase: 0, t: 0, scopeOut: false, aim: false, punch: 0};
 const anim = {kind: null, t: 0, n: 0, loaded: 0, done: new Set(), pose: 0, rpose: 0};
 const bolt = {lift: 0, slide: 0}, hand = {K: 0, P: 0, L: 0, push: 0};
+S.anim = anim;   // exposed with S (window.game) for automated checks
 const ss = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 const once = (key, cond, fn) => { if (cond && !anim.done.has(key)) { anim.done.add(key); fn(); } };
 function startAnim(kind) { anim.kind = kind; anim.t = 0; anim.loaded = 0; anim.done.clear(); }
@@ -550,7 +539,7 @@ function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h
 addEventListener('resize', resize); resize();
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), .05); S.t += dt;
+  const dt = Math.min(clock.getDelta(), .05) * (S.timeScale ?? 1); S.t += dt;
   const playing = S.state === 'play';
   if (playing) {
     S.time -= dt; if (S.time <= 0) { S.time = 0; endRound(); }
@@ -578,15 +567,17 @@ renderer.setAnimationLoop(() => {
   rifle.rotation.set(kick * 1.5 + pc * .17 + pr * .2, pc * .26 + pr * .3, pc * .6 + pr * .7);
   if (boltPivot) { boltPivot.rotation.x = -bolt.lift * 1.05; boltPivot.position.x = -bolt.slide * .1; if (portStrip) portStrip.visible = bolt.slide < .05 && bolt.lift < .3; }
   muzzleFlash.material.opacity *= Math.exp(-dt * 45);
-  armR.visible = armL.visible = rifle.visible && !!A.grip;
-  if (armR.visible) {
+  armR.root.visible = armL.root.visible = rifle.visible && !!A.grip;
+  if (armR.root.visible) {
     camera.updateMatrixWorld(true);
     const P = k => camera.worldToLocal(A[k].getWorldPosition(new THREE.Vector3()));
-    const tgt = P('grip').add(new THREE.Vector3(.02, -.02, .02));
-    tgt.lerp(P('knob').add(new THREE.Vector3(.035, -.03, .03)), hand.K).lerp(new THREE.Vector3(.5, -.62, -.2), Math.min(1, hand.P));
-    tgt.lerp(P('load').add(new THREE.Vector3(.05, .07 - hand.push * .03, .0)), hand.L);
-    placeArm(armR, tgt, new THREE.Vector3(.55, -.75, .1));
-    placeArm(armL, P('fore').add(new THREE.Vector3(-.01, -.035, 0)), new THREE.Vector3(-.3, -.75, .05));
+    const wK = hand.K, wP = Math.min(1, hand.P + hand.L), wG = Math.max(0, 1 - wK - wP);
+    const tgt = P('grip').add(V3(.012, -.01, .02));
+    tgt.lerp(P('knob').add(V3(.012, -.012, .016)), hand.K).lerp(V3(.48, -.6, -.22), Math.min(1, hand.P));
+    tgt.lerp(P('load').add(V3(.07 - hand.push * .025, .035 - hand.push * .02, .03)), hand.L);
+    const palm = V3(0, 0, 0).addScaledVector(PALM.grip, wG).addScaledVector(PALM.knob, wK).addScaledVector(PALM.pinch, wP).normalize();
+    armR.pose({grip: wG, knob: wK, pinch: wP}); armR.place(tgt, ELBOW_R, palm);
+    armL.pose({support: 1}); armL.place(P('fore').add(V3(-.012, -.045, .01)), ELBOW_L, PALM.support, .045);
   }
   for (let i = casings.length - 1; i >= 0; i--) { const c = casings[i], u = c.userData; u.t += dt; u.v.y -= G * dt; c.position.addScaledVector(u.v, dt);
     c.rotation.x += u.w.x * dt; c.rotation.y += u.w.y * dt; c.rotation.z += u.w.z * dt; if (u.t > 1.6 || c.position.y < 0) { scene.remove(c); casings.splice(i, 1); } }
