@@ -66,7 +66,8 @@ export const POSES = {
   knob:    {f: [[1.15, 1.25, .6], [1.3, 1.4, .75], [1.35, 1.45, .75], [1.4, 1.45, .75]], spread: .01, thumb: [.3, .85, .35, .3]},
   pinch:   {f: [[.75, .85, .45], [1.3, 1.45, .8], [1.45, 1.55, .85], [1.55, 1.5, .85]], spread: .005, thumb: [.45, .95, .3, .35]},
   support: {f: [[.5, .55, .3], [.55, .6, .35], [.6, .65, .35], [.65, .7, .4]], spread: .025, thumb: [.85, .25, .15, .1]},
-  pistolR: {f: [[.14, .16, .1], [1.3, 1.45, .75], [1.36, 1.5, .78], [1.42, 1.5, .78]], spread: .003, thumb: [2.6, -.3, .06, .05], splay: 0},    // three fingers wrapped, index straight along the frame, thumb forward
+  pistolR: {f: [[.3, .38, .2], [1.3, 1.45, .75], [1.36, 1.5, .78], [1.42, 1.5, .78]], spread: .003, thumb: [2.6, -.3, .06, .05], splay: 0},    // three fingers wrapped, index straight along the frame, thumb forward
+  pistolRH: {f: [[.3, .38, .2], [1.3, 1.45, .75], [1.36, 1.5, .78], [1.42, 1.5, .78]], spread: .003, thumb: [1.1, 1.1, .55, .35], splay: .1},   // hip: thumb wrapped round the left side
   pistolRT: {f: [[.1, .28, .22], [1.3, 1.45, .75], [1.36, 1.5, .78], [1.42, 1.5, .78]], spread: .003, thumb: [2.6, -.3, .06, .05], splay: 0},   // same, finger on the trigger
   pistolL: {f: [[1.18, 1.3, .65], [1.22, 1.34, .68], [1.27, 1.38, .7], [1.32, 1.4, .7]], spread: .003, thumb: [2.7, -.3, .06, .05], splay: 0},   // support hand wrapped over the firing hand, thumb forward
   relax:   {f: [[.35, .5, .3], [.4, .55, .3], [.45, .6, .35], [.5, .6, .35]], spread: .05, thumb: [.6, .3, .2, .15]},
