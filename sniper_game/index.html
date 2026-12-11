@@ -451,6 +451,7 @@ const bolt = {lift: 0, slide: 0}, hand = {K: 0, P: 0, L: 0, push: 0};
 const knifeTilt = new THREE.Group(); let knifeReady = false;
 // pistol surface as a distance field (pistol_sdf.json): side-profile distance + half width, rounded edges.
 // The hands use it to close onto the grip without going into it.
+const GRIP = {};   // grips solved once per gun and hand, then reused every frame (pR pistol, rR / rL rifle)
 let extMag = null, SD = null, pistolModel = null; const pmInv = new THREE.Matrix4(), sdp = new THREE.Vector3();
 function bil(a, fu, fv) {
   const i = Math.min(SD.nu - 2, fu | 0), j = Math.min(SD.nv - 2, fv | 0), tu = fu - i, tv = fv - j, n = SD.nv;
@@ -959,16 +960,21 @@ renderer.setAnimationLoop(() => {
     const palm = V3(0, 0, 0).addScaledVector(PALM.grip, wG).addScaledVector(PALM.knob, wK).addScaledVector(PALM.pinch, wP).normalize();
     armR.pose({grip: wG, knob: wK, pinch: wP}); armR.place(tgt, ELBOW_R, palm);
     if (RS && rifleModel) { rifleModel.updateMatrixWorld(true); rmInv.copy(rifleModel.matrixWorld).invert(); }
-    if (RS && rifleModel && wG > .02) {           // firing hand closes round the wrist of the stock; index finger stays off to the side
-      const gd = new THREE.Vector3(.97, .26, 0).normalize().transformDirection(rifleModel.matrixWorld);
-      armR.conform(rifleSdf, [false, true, true, true], wG, true, gd);
+    if (RS && rifleModel) {                       // firing hand round the wrist of the stock: solved once, then locked to the rifle and blended out when the hand leaves
+      if (!GRIP.rR && wG > .99 && !anim.kind && pst.swap < .02) {
+        armR.conform(rifleSdf, [false, true, true, true], 1, true, new THREE.Vector3(.97, .26, 0).normalize().transformDirection(rifleModel.matrixWorld)); GRIP.rR = armR.capture(rifleModel); }
+      if (GRIP.rR) armR.follow(rifleModel, GRIP.rR, wG * wG * (3 - 2 * wG));
     }
     A.magHold.position.set(A.mag.position.x, A.mag.position.y - .03 - ms.out * .17, 0);
     const mgp = P(A.magHold).add(V3(-.012, -.01, .01));
     const tlr = P(A.fore).add(V3(-.012, -.045, .01)).lerp(mgp, ms.hand).lerp(V3(-.42, -.72, -.15), ms.away);
     armL.pose({support: 1 - ms.hand, grip: ms.hand}); armL.place(tlr, ELBOW_L, PALM.support.clone().lerp(V3(1, .25, .1), ms.hand).normalize(), .045);
-    if (RS && rifleModel && ms.hand < .98)        // support hand cradles the fore-end: palm under it, fingers up the far side
-      armL.conform(rifleSdf, [true, true, true, true], 1 - ms.hand, true, new THREE.Vector3(0, 0, 1).transformDirection(rifleModel.matrixWorld));
+    if (RS && rifleModel) {                       // support hand cradling the fore-end: same, solved once
+      const wl = 1 - ms.hand;
+      if (!GRIP.rL && wl > .99 && !anim.kind && pst.swap < .02) {
+        armL.conform(rifleSdf, [true, true, true, true], 1, true, new THREE.Vector3(0, 0, 1).transformDirection(rifleModel.matrixWorld)); GRIP.rL = armL.capture(rifleModel); }
+      if (GRIP.rL) armL.follow(rifleModel, GRIP.rL, wl * wl * (3 - 2 * wl));
+    }
   } else if (armsOn && S.shown === 'knife') {        // knife in the right fist; the arm itself does the slash / stab
     const sw = kn.swing, st = kn.stab, d = kn.dir, dip = pst.swap * .4;
     const wd = kn.wind;
@@ -982,7 +988,8 @@ renderer.setAnimationLoop(() => {
     // firing hand: web high under the beavertail, knuckles at the front strap; the finger goes onto the trigger when aiming or firing
     const trg = Math.min(1, S.aimBlend + (anim.kind === 'pshot' ? 1 : 0)), a = S.aimBlend;
     const elbowR = V3(ELBOW_PR.x - .1 * a + pst.tilt * .1, ELBOW_PR.y, ELBOW_PR.z - pst.tilt * .1);
-    armR.pose({pistolR: 1 - trg, pistolRT: trg}); armR.place(P(PA.grip).add(V3(0, -.01, .002)), elbowR, V3(-1, .04, .06), .049);
+    pst.trg = (pst.trg || 0) + (trg - (pst.trg || 0)) * Math.min(1, dt * 22);
+    armR.pose({pistolR: 1}); armR.place(P(PA.grip).add(V3(0, -.01, .002)), elbowR, V3(-1, .04, .06), .049);
     const lw = Math.min(1, pst.well + pst.rack);
     armL.root.visible = lw > .01;
     if (armL.root.visible) {
@@ -997,7 +1004,10 @@ renderer.setAnimationLoop(() => {
       // fingers run forward across the grip (square to its axis) so they can wrap round the front strap
       const ga = pistolMeta.magAxis, gl = Math.hypot(ga[0], ga[1]), gx = ga[0] / gl, gy = ga[1] / gl, dt0 = gx;
       const fd = new THREE.Vector3(1 - dt0 * gx, -dt0 * gy, 0).normalize().transformDirection(pistolModel.matrixWorld);
-      armR.conform(gunSdf, [false, true, true, true], 1, true, fd);
+      // solve the grip once with the gun at rest, then keep the hand locked to the gun: no per-frame solving, no jitter
+      if (!GRIP.pR && pst.tilt < .02 && pst.swap < .02 && a < .02) { armR.conform(gunSdf, [false, true, true, true], 1, true, fd); GRIP.pR = armR.capture(pistolModel); }
+      if (GRIP.pR) { armR.follow(pistolModel, GRIP.pR, 1, elbowR); armR.bend(0, [0, .32 * pst.trg, .22 * pst.trg]); }
+      else armR.conform(gunSdf, [false, true, true, true], 1, true, fd);
     }
   }
   for (let i = casings.length - 1; i >= 0; i--) { const c = casings[i], u = c.userData; u.t += dt; u.v.y -= G * dt; c.position.addScaledVector(u.v, dt);

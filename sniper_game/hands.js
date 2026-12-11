@@ -149,6 +149,7 @@ export function makeArm(side, parent) {
 
   const cur = JSON.parse(JSON.stringify(POSES.relax));
   // ---- contact solver: everything here works in hand space, then maps points to the world once
+  const fp = new THREE.Vector3(), fq = new THREE.Quaternion(), fs = new THREE.Vector3();
   const wp = new THREE.Vector3(), M = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpV = new THREE.Vector3();
   const sdfAt = (sdf, x, y, z) => sdf(wp.set(x, y, z).applyMatrix4(M));
   // does any sample on segments k..2 of finger i (spread s, base b, angles A) come closer than its radius?
@@ -268,6 +269,23 @@ export function makeArm(side, parent) {
       tj.forEach((j, k) => { j.rotation.x = TP[k] + (TA[k] - TP[k]) * weight; });
       aimFore();
     },
+    // remember the hand exactly as it is now, relative to `ref` (the gun): transform and every joint angle
+    capture(ref) {
+      root.updateMatrixWorld(true); ref.updateMatrixWorld(true);
+      return {m: new THREE.Matrix4().copy(ref.matrixWorld).invert().multiply(root.matrixWorld),
+        f: joints.map(c => c.map(j => [j.rotation.x, j.rotation.z])), tb: [tBase.rotation.x, tBase.rotation.y, tBase.rotation.z], t: tj.map(j => j.rotation.x)};
+    },
+    // move toward a captured grip by weight w (1 = locked to the gun, rigid with it). No solving, so nothing can jitter.
+    follow(ref, cap, w = 1, elbow = null) {
+      ref.updateMatrixWorld(true); root.parent.updateMatrixWorld(true);
+      M.copy(root.parent.matrixWorld).invert().multiply(ref.matrixWorld).multiply(cap.m); M.decompose(fp, fq, fs);
+      if (w >= 1) { root.position.copy(fp); root.quaternion.copy(fq); } else { root.position.lerp(fp, w); root.quaternion.slerp(fq, w); }
+      joints.forEach((c, i) => c.forEach((j, k) => { j.rotation.x += (cap.f[i][k][0] - j.rotation.x) * w; j.rotation.z += (cap.f[i][k][1] - j.rotation.z) * w; }));
+      tBase.rotation.set(tBase.rotation.x + (cap.tb[0] - tBase.rotation.x) * w, tBase.rotation.y + (cap.tb[1] - tBase.rotation.y) * w, tBase.rotation.z + (cap.tb[2] - tBase.rotation.z) * w);
+      tj.forEach((j, k) => { j.rotation.x += (cap.t[k] - j.rotation.x) * w; });
+      if (elbow) elbowAt.copy(elbow); aimFore();
+    },
+    bend(i, add) { joints[i].forEach((j, k) => { j.rotation.x += add[k]; }); },   // extra curl on one finger (trigger pull)
     // worst penetration (m, negative = inside) of fingers, thumb and palm, for checks
     clearance(sdf, detail) {
       root.updateMatrixWorld(true); M.copy(root.matrixWorld); let w = 1;
